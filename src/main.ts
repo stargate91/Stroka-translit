@@ -7,9 +7,11 @@ import { createVirtualKeyboard } from './keyboard';
 import {
   copyTextToClipboard,
   hideMainWindow,
+  isMainWindowMaximized,
   minimizeMainWindow,
   onWindowFocusRequest,
   setAlwaysOnTop,
+  toggleMaximizeMainWindow,
 } from './platform';
 import { loadPrefs, savePrefs } from './prefs';
 import {
@@ -47,6 +49,7 @@ app.innerHTML = `
       <div class="ui-window-controls">
         <button id="btn-pin" class="ui-btn ui-btn-ghost ui-btn-win" type="button" title="${t('window.pinTitle')}" aria-label="${t('window.pinAria')}">📌</button>
         <button id="btn-min" class="ui-btn ui-btn-ghost ui-btn-win" type="button" title="${t('window.minimizeTitle')}" aria-label="${t('window.minimizeAria')}">─</button>
+        <button id="btn-max" class="ui-btn ui-btn-ghost ui-btn-win" type="button" title="${t('window.maximizeTitle')}" aria-label="${t('window.maximizeAria')}">□</button>
         <button id="btn-close" class="ui-btn ui-btn-ghost ui-btn-win ui-btn-win-close" type="button" title="${t('window.closeTitle')}" aria-label="${t('window.closeAria')}">✕</button>
       </div>
     </header>
@@ -107,6 +110,7 @@ const btnLive = requireEl('#btn-live', HTMLButtonElement);
 const btnHints = requireEl('#btn-hints', HTMLButtonElement);
 const btnVk = requireEl('#btn-vk', HTMLButtonElement);
 const btnPin = requireEl('#btn-pin', HTMLButtonElement);
+const btnMax = requireEl('#btn-max', HTMLButtonElement);
 const panelHints = requireEl('#panel-hints', HTMLElement);
 const panelVk = requireEl('#panel-vk', HTMLElement);
 const vkContainer = requireEl('#vk-container', HTMLDivElement);
@@ -180,8 +184,15 @@ function syncUi(): void {
   btnHints.classList.toggle('is-active', prefs.showHints);
   btnVk.classList.toggle('is-active', prefs.showKeyboard);
   btnPin.classList.toggle('is-active', prefs.alwaysOnTop);
+  btnPin.setAttribute('aria-pressed', String(prefs.alwaysOnTop));
   panelHints.classList.toggle('is-hidden', !prefs.showHints);
   panelVk.classList.toggle('is-hidden', !prefs.showKeyboard);
+}
+
+function syncMaximizeBtn(maximized: boolean): void {
+  btnMax.textContent = maximized ? '❐' : '□';
+  btnMax.title = maximized ? t('window.restoreTitle') : t('window.maximizeTitle');
+  btnMax.setAttribute('aria-label', maximized ? t('window.restoreAria') : t('window.maximizeAria'));
 }
 
 async function copyText(hideAfter: boolean): Promise<void> {
@@ -271,6 +282,14 @@ requireEl('#btn-min', HTMLButtonElement).addEventListener('click', () => {
   void minimizeMainWindow();
 });
 
+btnMax.addEventListener('click', () => {
+  void toggleMaximizeMainWindow().then(syncMaximizeBtn);
+});
+
+window.addEventListener('resize', () => {
+  void isMainWindowMaximized().then(syncMaximizeBtn);
+});
+
 requireEl('#btn-close', HTMLButtonElement).addEventListener('click', () => {
   void hideMainWindow();
 });
@@ -305,4 +324,5 @@ if (prefs.showKeyboard) {
 }
 updateStats();
 void setAlwaysOnTop(prefs.alwaysOnTop);
+void isMainWindowMaximized().then(syncMaximizeBtn);
 editor.focus();

@@ -11,6 +11,10 @@
     "pinAria": "Always on top",
     "minimizeTitle": "Minimize window",
     "minimizeAria": "Minimize",
+    "maximizeTitle": "Fill the screen",
+    "maximizeAria": "Maximize window",
+    "restoreTitle": "Back to normal size",
+    "restoreAria": "Restore window",
     "closeTitle": "Hide Stroka (Esc). It stays ready in the background.",
     "closeAria": "Hide window"
   },

@@ -30,6 +30,24 @@ export async function minimizeMainWindow(): Promise<void> {
   }
 }
 
+export async function toggleMaximizeMainWindow(): Promise<boolean> {
+  try {
+    const win = getCurrentWindow();
+    await win.toggleMaximize();
+    return await win.isMaximized();
+  } catch {
+    return false;
+  }
+}
+
+export async function isMainWindowMaximized(): Promise<boolean> {
+  try {
+    return await getCurrentWindow().isMaximized();
+  } catch {
+    return false;
+  }
+}
+
 export async function setAlwaysOnTop(enabled: boolean): Promise<void> {
   try {
     await invoke('set_always_on_top', { enabled });
