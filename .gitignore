@@ -1,7 +1,5 @@
-node_modules
-dist
+/target
 dist-linux
-src-tauri/target
 .DS_Store
 logs
 *.log

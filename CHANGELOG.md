@@ -6,6 +6,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-06
+
+### Changed
+
+- **Pure-Rust Desktop Architecture:** Replaced the Tauri v2, TypeScript, WebView2, and Node.js stack with a native pure-Rust `iced 0.14` daemon (`wgpu` hardware rendering with `tiny-skia` software fallback), reducing footprint and removing external JS/browser dependencies.
+- **Incremental `O(1)` Live Transliteration:** Switched keystroke processing to prefix/lookback patching (`live_char_patch`) with cached UTF-8 character/word/selection metrics in `editor_bridge.rs`, non-blocking coalesced `prefs.json` saves, and cached `OnceLock` chrome SVG handles.
+- **Refined UI Layout & Chrome:** Moved app utilities into a clean titlebar menu (`Launch at login`, `Keybindings`, `About Stroka`), adopted wrapping guide chips (`Row::wrap()`), removed the inner border below the titlebar, and updated `README.md` and `scripts/build-linux.sh`.
+
+### Added
+
+- **Customizable Keybindings (`src/keybindings.rs`):** Interactive Keybindings modal (`F1`) with click-to-record capture, live global hotkey rebinding (`DesktopController::rebind_global_hotkey`), conflict and reserved editor-shortcut validation (`NeedsModifier`, `ReservedEditor`, `Conflict`), `Reset defaults`, `physical_key` matching under Cyrillic layouts, and dynamic tray/menu hints.
+- **Auto-Expanding Editor & Stroka Scrollbar:** Text editor grows dynamically downward as content expands and transitions cleanly to a theme-styled vertical pill scrollbar with smart last-line caret scroll following.
+- **Borderless Drag Threshold & Edge Resizing:** Added a `4px` titlebar drag threshold with native double-click maximize/restore plus invisible `5px` edge / `10x5px` corner resize handles across all 8 directions when unmaximized.
+- **Login Autostart & Silent Startup (`src/autostart.rs`):** Added `--minimized` / `--hidden` background tray startup and an OS-synced *Launch at login* toggle (Windows `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` via `reg.exe` with `CREATE_NO_WINDOW`, Linux XDG `autostart/stroka.desktop`).
+- **Live Theme File Watching & About Dialog:** Added 1-second background polling of candidate `theme.css` files in `src/theme.rs` and an About dialog displaying version metadata and the resolved `theme.css` path.
+
+### Removed
+
+- **Tauri & Frontend Tooling:** Removed `src-tauri/`, `package.json`, `vite.config.ts`, `tsconfig.json`, TypeScript sources/CSS, ESLint/Stylelint/Knip configs, Vitest tests, and Playwright E2E scripts.
+
 ## [0.1.0] - 2026-12-06
 
 ### Added
@@ -21,6 +41,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Verification & Cross-Platform Builds:** Static checks (`tsc`, `eslint`, `stylelint`, `knip`, `rustfmt`, `clippy`), Vitest unit tests, Rust unit/integration tests, 35 Chromium Playwright E2E scenarios, and WSL Linux packaging script (`.deb` and `.AppImage`) alongside Windows NSIS installer builds.
 - **Documentation & Licensing:** English `README.md` with desktop screenshot (`stroka.png`) and `MIT` `LICENSE`.
 
-[Unreleased]: https://github.com/stargate91/Stroka-translit/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/stargate91/Stroka-translit/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/stargate91/Stroka-translit/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/stargate91/Stroka-translit/releases/tag/v0.1.0
 

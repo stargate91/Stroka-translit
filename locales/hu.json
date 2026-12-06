@@ -1,0 +1,91 @@
+{
+  "app": {
+    "name": "Stroka",
+    "subtitle": "Строка",
+    "documentTitle": "Stroka · Строка",
+    "hotkeyBadge": "Ctrl+Alt+T",
+    "hotkeyAria": "Gyorsbillentyűk",
+    "hotkeyUnavailable": "A {{hotkey}} gyorsbillentyűt egy másik alkalmazás foglalja"
+  },
+  "window": {
+    "pinAria": "Mindig felül",
+    "themeLightAria": "Világos téma",
+    "themeDarkAria": "Sötét téma",
+    "minimizeAria": "Kicsinyítés",
+    "maximizeAria": "Ablak nagyítása",
+    "restoreAria": "Ablak visszaállítása",
+    "closeAria": "Ablak elrejtése",
+    "languageAria": "Felület nyelve"
+  },
+  "tray": {
+    "tooltip": "Stroka · Строка ({{hotkey}})",
+    "toggle": "Stroka megjelenítése / elrejtése ({{hotkey}})",
+    "quit": "Kilépés"
+  },
+  "shortcuts": {
+    "title": "Gyorsbillentyűk",
+    "closeAria": "Gyorsbillentyűk bezárása",
+    "globalToggle": "Előhívás / elrejtés bárhonnan",
+    "switchMode": "Orosz / Latin módváltás",
+    "copyHide": "Másolás és ablak elrejtése",
+    "hideWindow": "Ablak elrejtése",
+    "openKeybindings": "Gyorsbillentyűk ablak megnyitása",
+    "recording": "Nyomj billentyűt…",
+    "hint": "Kattints a cseréhez · Esc: mégse",
+    "reset": "Alaphelyzet",
+    "errNeedsModifier": "Használj Ctrl/Alt/Super vagy F1–F12 billentyűt",
+    "errReserved": "A szerkesztő billentyűi (Ctrl+C/V/X/A/Z/Y) védettek",
+    "errConflict": "Ez a kombináció már egy másik művelethez tartozik"
+  },
+  "toolbar": {
+    "modeAria": "Gépelési mód",
+    "modeRussian": "Orosz",
+    "modeLatin": "Latin",
+    "mapLabel": "Útmutató",
+    "mapAria": "Betű útmutató",
+    "insertHintAria": "{{char}} beszúrása",
+    "keysLabel": "Billentyűzet",
+    "keysAria": "Képernyő-billentyűzet"
+  },
+  "editor": {
+    "placeholder": "Írj oroszul latin betűkkel (pl. privet, spasibo)…"
+  },
+  "keyboard": {
+    "shift": "Shift",
+    "space": "Szóköz",
+    "backspace": "⌫ Törlés"
+  },
+  "footer": {
+    "chars": {
+      "other": "{{count}} karakter"
+    },
+    "words": {
+      "other": "{{count}} szó"
+    },
+    "stats": "{{charsPart}} · {{wordsPart}}",
+    "selected": "· {{count}} kijelölve"
+  },
+  "actions": {
+    "toCyrillic": "Oroszra",
+    "toLatin": "Latinra",
+    "clear": "Törlés",
+    "undoClear": "Visszaállítás",
+    "copy": "Másolás",
+    "copied": "Kimásolva!",
+    "copyError": "Vágólap sikertelen"
+  },
+  "menu": {
+    "autostart": "Indítás a rendszerrel",
+    "keybindings": "Billentyűparancsok",
+    "about": "Névjegy"
+  },
+  "about": {
+    "title": "Stroka névjegye",
+    "description": "Gyors fonetikus orosz átíró jegyzettömb élő latin–cirill bevitellel és Noctalia tématámogatással.",
+    "versionLabel": "Verzió",
+    "stackLabel": "Technológia",
+    "stackValue": "Pure Rust · iced",
+    "licenseLabel": "Licenc",
+    "configLabel": "Témafájl"
+  }
+}

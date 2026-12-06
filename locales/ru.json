@@ -1,0 +1,97 @@
+{
+  "app": {
+    "name": "Stroka",
+    "subtitle": "Строка",
+    "documentTitle": "Stroka · Строка",
+    "hotkeyBadge": "Ctrl+Alt+T",
+    "hotkeyAria": "Горячие клавиши",
+    "hotkeyUnavailable": "Горячая клавиша {{hotkey}} занята другим приложением"
+  },
+  "window": {
+    "pinAria": "Поверх всех окон",
+    "themeLightAria": "Светлая тема",
+    "themeDarkAria": "Тёмная тема",
+    "minimizeAria": "Свернуть",
+    "maximizeAria": "Развернуть окно",
+    "restoreAria": "Восстановить окно",
+    "closeAria": "Скрыть окно",
+    "languageAria": "Язык интерфейса"
+  },
+  "tray": {
+    "tooltip": "Stroka · Строка ({{hotkey}})",
+    "toggle": "Показать или скрыть Stroka ({{hotkey}})",
+    "quit": "Выход"
+  },
+  "shortcuts": {
+    "title": "Горячие клавиши",
+    "closeAria": "Закрыть список клавиш",
+    "globalToggle": "Открыть / скрыть из любого окна",
+    "switchMode": "Режим Русский / Латиница",
+    "copyHide": "Скопировать и скрыть",
+    "hideWindow": "Скрыть окно",
+    "openKeybindings": "Открыть окно горячих клавиш",
+    "recording": "Нажмите клавиши…",
+    "hint": "Нажмите для смены · Esc: отмена",
+    "reset": "Сбросить",
+    "errNeedsModifier": "Нужен Ctrl/Alt/Super или F1–F12",
+    "errReserved": "Системные клавиши редактора (Ctrl+C/V/X/A/Z/Y) защищены",
+    "errConflict": "Эта комбинация уже назначена другому действию"
+  },
+  "toolbar": {
+    "modeAria": "Режим ввода",
+    "modeRussian": "Русский",
+    "modeLatin": "Латиница",
+    "mapLabel": "Справка",
+    "mapAria": "Таблица раскладки",
+    "insertHintAria": "Вставить {{char}}",
+    "keysLabel": "Клавиатура",
+    "keysAria": "Экранная клавиатура"
+  },
+  "editor": {
+    "placeholder": "Пишите по-русски латинскими клавишами (напр. privet, spasibo)…"
+  },
+  "keyboard": {
+    "shift": "Shift",
+    "space": "Пробел",
+    "backspace": "⌫ Назад"
+  },
+  "footer": {
+    "chars": {
+      "one": "{{count}} символ",
+      "few": "{{count}} символа",
+      "many": "{{count}} символов",
+      "other": "{{count}} символов"
+    },
+    "words": {
+      "one": "{{count}} слово",
+      "few": "{{count}} слова",
+      "many": "{{count}} слов",
+      "other": "{{count}} слов"
+    },
+    "stats": "{{charsPart}} · {{wordsPart}}",
+    "selected": "· {{count}} выбрано"
+  },
+  "actions": {
+    "toCyrillic": "В русский",
+    "toLatin": "В латиницу",
+    "clear": "Очистить",
+    "undoClear": "Вернуть",
+    "copy": "Копировать",
+    "copied": "Скопировано!",
+    "copyError": "Буфер недоступен"
+  },
+  "menu": {
+    "autostart": "Запуск с системой",
+    "keybindings": "Горячие клавиши",
+    "about": "О программе"
+  },
+  "about": {
+    "title": "О программе Stroka",
+    "description": "Быстрый фонетический блокнот для транслитерации латиницы в кириллицу с поддержкой тем Noctalia.",
+    "versionLabel": "Версия",
+    "stackLabel": "Движок",
+    "stackValue": "Pure Rust · iced",
+    "licenseLabel": "Лицензия",
+    "configLabel": "Файл темы"
+  }
+}
