@@ -1,0 +1,70 @@
+{
+  "app": {
+    "name": "Stroka",
+    "subtitle": "Строка",
+    "documentTitle": "Stroka · Строка",
+    "hotkeyBadge": "Ctrl+Alt+T",
+    "hotkeyTitle": "Открыть или скрыть Stroka откуда угодно"
+  },
+  "window": {
+    "pinTitle": "Держать Stroka поверх других окон",
+    "pinAria": "Поверх всех окон",
+    "minimizeTitle": "Свернуть окно",
+    "minimizeAria": "Свернуть",
+    "maximizeTitle": "На весь экран",
+    "maximizeAria": "Развернуть окно",
+    "restoreTitle": "Обычный размер",
+    "restoreAria": "Восстановить окно",
+    "closeTitle": "Скрыть Stroka в трей",
+    "closeAria": "Скрыть окно",
+    "languageTitle": "Сменить язык",
+    "languageAria": "Язык интерфейса"
+  },
+  "toolbar": {
+    "liveOn": "Авто-русский: ВКЛ",
+    "liveOff": "Авто-русский: ВЫКЛ",
+    "liveTitle": "Переключить русский ввод и обычные буквы",
+    "mapLabel": "Справка",
+    "mapTitle": "Какие клавиши вводят русские буквы",
+    "mapAria": "Таблица раскладки",
+    "keysLabel": "Клавиатура",
+    "keysTitle": "Открыть экранную русскую клавиатуру",
+    "keysAria": "Экранная клавиатура"
+  },
+  "editor": {
+    "placeholder": "Пишите по-русски обычными латинскими клавишами (например, privet или spasibo). Ctrl+Enter скопирует текст и скроет окно, Esc — скроет."
+  },
+  "keyboard": {
+    "shift": "Shift",
+    "space": "Пробел",
+    "backspace": "⌫ Назад"
+  },
+  "footer": {
+    "chars": {
+      "one": "{{count}} символ",
+      "few": "{{count}} символа",
+      "many": "{{count}} символов",
+      "other": "{{count}} символов"
+    },
+    "words": {
+      "one": "{{count}} слово",
+      "few": "{{count}} слова",
+      "many": "{{count}} слов",
+      "other": "{{count}} слов"
+    },
+    "stats": "{{charsPart}} · {{wordsPart}}"
+  },
+  "actions": {
+    "toCyrillic": "В русский",
+    "toCyrillicTitle": "Преобразовать набранный текст в русский",
+    "toLatin": "В латиницу",
+    "toLatinTitle": "Преобразовать русский текст обратно в латиницу",
+    "clear": "Очистить",
+    "clearTitle": "Очистить весь текст",
+    "copy": "Копировать",
+    "copyTitle": "Скопировать текст в буфер обмена",
+    "copyHide": "Копировать и скрыть",
+    "copyHideTitle": "Скопировать текст и скрыть Stroka",
+    "copied": "Скопировано!"
+  }
+}

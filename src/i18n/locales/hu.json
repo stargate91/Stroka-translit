@@ -1,0 +1,64 @@
+{
+  "app": {
+    "name": "Stroka",
+    "subtitle": "Строка",
+    "documentTitle": "Stroka · Строка",
+    "hotkeyBadge": "Ctrl+Alt+T",
+    "hotkeyTitle": "Bárhonnan megnyitható vagy elrejthető"
+  },
+  "window": {
+    "pinTitle": "Stroka tartása más ablakok felett",
+    "pinAria": "Mindig felül",
+    "minimizeTitle": "Ablak kicsinyítése",
+    "minimizeAria": "Kicsinyítés",
+    "maximizeTitle": "Teljes képernyő",
+    "maximizeAria": "Ablak nagyítása",
+    "restoreTitle": "Normál méret visszaállítása",
+    "restoreAria": "Ablak visszaállítása",
+    "closeTitle": "Stroka elrejtése a tálcára",
+    "closeAria": "Ablak elrejtése",
+    "languageTitle": "Nyelv váltása",
+    "languageAria": "Felület nyelve"
+  },
+  "toolbar": {
+    "liveOn": "Auto orosz: BE",
+    "liveOff": "Auto orosz: KI",
+    "liveTitle": "Váltás az orosz gépelés és a normál betűk között",
+    "mapLabel": "Útmutató",
+    "mapTitle": "Nézd meg, melyik billentyű melyik orosz betűt írja",
+    "mapAria": "Betű útmutató",
+    "keysLabel": "Billentyűzet",
+    "keysTitle": "Kattintható orosz billentyűk megnyitása",
+    "keysAria": "Képernyő-billentyűzet"
+  },
+  "editor": {
+    "placeholder": "Írj oroszul normál latin betűkkel (próbáld: privet vagy spasibo). A Ctrl+Enter másolja a szöveget és elrejti a Strokát, az Esc pedig bezárja."
+  },
+  "keyboard": {
+    "shift": "Shift",
+    "space": "Szóköz",
+    "backspace": "⌫ Törlés"
+  },
+  "footer": {
+    "chars": {
+      "other": "{{count}} karakter"
+    },
+    "words": {
+      "other": "{{count}} szó"
+    },
+    "stats": "{{charsPart}} · {{wordsPart}}"
+  },
+  "actions": {
+    "toCyrillic": "Oroszra",
+    "toCyrillicTitle": "Már begépelt szöveg átalakítása oroszra",
+    "toLatin": "Latinra",
+    "toLatinTitle": "Orosz szöveg visszaalakítása latin betűkre",
+    "clear": "Törlés",
+    "clearTitle": "Minden szöveg törlése",
+    "copy": "Másolás",
+    "copyTitle": "Szöveg másolása vágólapra",
+    "copyHide": "Másolás & Elrejtés",
+    "copyHideTitle": "Szöveg másolása és Stroka elrejtése",
+    "copied": "Kimásolva!"
+  }
+}

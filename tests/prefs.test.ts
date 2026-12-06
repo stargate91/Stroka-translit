@@ -21,6 +21,7 @@ describe('prefs persistence', () => {
       showKeyboard: false,
       showHints: false,
       alwaysOnTop: false,
+      locale: 'en',
     });
 
     expect(loadPrefs(createMemoryStorage({ stroka_prefs_v1: '{bad-json' }))).toEqual({
@@ -28,6 +29,17 @@ describe('prefs persistence', () => {
       showKeyboard: false,
       showHints: false,
       alwaysOnTop: false,
+      locale: 'en',
+    });
+
+    expect(
+      loadPrefs(createMemoryStorage({ stroka_prefs_v1: JSON.stringify({ locale: 'fr' }) })),
+    ).toEqual({
+      liveEnabled: true,
+      showKeyboard: false,
+      showHints: false,
+      alwaysOnTop: false,
+      locale: 'en',
     });
   });
 
@@ -42,10 +54,12 @@ describe('prefs persistence', () => {
       showKeyboard: false,
       showHints: false,
       alwaysOnTop: true,
+      locale: 'en',
     });
 
-    savePrefs({ ...loaded, showHints: true }, storage);
+    savePrefs({ ...loaded, showHints: true, locale: 'ru' }, storage);
     expect(loadPrefs(storage).showHints).toBe(true);
+    expect(loadPrefs(storage).locale).toBe('ru');
   });
 });
 

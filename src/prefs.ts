@@ -1,3 +1,4 @@
+import { isLocaleCode, type LocaleCode } from './i18n';
 import { logWarn } from './logger';
 
 export interface AppPrefs {
@@ -5,6 +6,7 @@ export interface AppPrefs {
   showKeyboard: boolean;
   showHints: boolean;
   alwaysOnTop: boolean;
+  locale: LocaleCode;
 }
 
 export interface KeyValueStorage {
@@ -20,6 +22,7 @@ const DEFAULT_PREFS: AppPrefs = {
   showKeyboard: false,
   showHints: false,
   alwaysOnTop: false,
+  locale: 'en',
 };
 
 function getDefaultStorage(): KeyValueStorage | null {
@@ -47,6 +50,7 @@ export function loadPrefs(storage: KeyValueStorage | null = getDefaultStorage())
         showKeyboard: parsed.showKeyboard ?? DEFAULT_PREFS.showKeyboard,
         showHints: parsed.showHints ?? DEFAULT_PREFS.showHints,
         alwaysOnTop: parsed.alwaysOnTop ?? DEFAULT_PREFS.alwaysOnTop,
+        locale: isLocaleCode(parsed.locale) ? parsed.locale : DEFAULT_PREFS.locale,
       };
     }
   } catch (err) {

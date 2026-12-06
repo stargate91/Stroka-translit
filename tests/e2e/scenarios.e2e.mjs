@@ -303,7 +303,7 @@ async function run() {
       assert.equal(await page.evaluate(() => document.activeElement?.id), 'editor');
     });
 
-    await testScenario('E2E-08', 'Batch To English round-trips Cyrillic sentence cleanly', async ({ page }) => {
+    await testScenario('E2E-08', 'Batch To Latin round-trips Cyrillic sentence cleanly', async ({ page }) => {
       await page.keyboard.press('F2');
       await page.click('#editor');
       await page.keyboard.type('Привет, ёжик и подъезд!');
@@ -574,7 +574,7 @@ async function run() {
       await page.mouse.move(latBox.x + 12, latBox.y + 10);
       await page.waitForTimeout(80);
       assert.equal(await page.getAttribute('#stroka-tooltip', 'aria-hidden'), 'false');
-      assert.ok((await page.textContent('#stroka-tooltip'))?.includes('English'));
+      assert.ok((await page.textContent('#stroka-tooltip'))?.includes('Latin'));
 
       await page.mouse.click(latBox.x + 12, latBox.y + 10);
       assert.equal(await page.getAttribute('#stroka-tooltip', 'aria-hidden'), 'true');
@@ -615,6 +615,57 @@ async function run() {
       const logs = await page.evaluate(() => window.__STROKA_E2E__.logs);
       assert.ok(logs.some((l) => l.level === 'error' && l.source === 'window.onerror'));
       assert.ok(logs.some((l) => l.level === 'error' && l.source === 'window.unhandledrejection'));
+    });
+
+    await testScenario('E2E-30', 'Language switcher translates UI live, renders SVG flags, handles plurals, and persists locale', async ({ page }) => {
+      assert.equal(await page.evaluate(() => document.documentElement.lang), 'en');
+      assert.equal(await page.locator('#btn-lang .lang-flag svg').count(), 1);
+
+      await page.click('#btn-lang');
+      assert.equal(await page.getAttribute('#btn-lang', 'aria-expanded'), 'true');
+      assert.equal(await page.locator('.lang-option').count(), 3);
+      assert.equal(await page.locator('.lang-option .lang-flag svg').count(), 3);
+
+      // Escape closes dropdown first without hiding window
+      const hideCountBefore = await page.evaluate(
+        () => window.__STROKA_E2E__.ipcs.filter((i) => i.cmd === 'hide_main_window').length,
+      );
+      await page.keyboard.press('Escape');
+      assert.equal(await page.getAttribute('#btn-lang', 'aria-expanded'), 'false');
+      const hideCountAfter = await page.evaluate(
+        () => window.__STROKA_E2E__.ipcs.filter((i) => i.cmd === 'hide_main_window').length,
+      );
+      assert.equal(hideCountAfter, hideCountBefore);
+
+      // Switch to Hungarian
+      await page.click('#btn-lang');
+      await page.click('.lang-option[data-locale="hu"]');
+      assert.equal(await page.evaluate(() => document.documentElement.lang), 'hu');
+      assert.equal(await page.textContent('#btn-live'), 'Auto orosz: BE');
+      assert.equal(await page.textContent('#btn-copy-hide'), 'Másolás & Elrejtés');
+
+      await page.click('#btn-vk');
+      assert.ok((await page.textContent('#vk-container'))?.includes('Szóköz'));
+
+      // Type draft and verify Hungarian stats + preservation across live Russian switch
+      await page.click('#editor');
+      await page.keyboard.type('mama');
+      assert.equal(await page.inputValue('#editor'), 'мама');
+      assert.equal(await page.textContent('#stats'), '4 karakter · 1 szó');
+
+      await page.click('#btn-lang');
+      await page.click('.lang-option[data-locale="ru"]');
+      assert.equal(await page.evaluate(() => document.documentElement.lang), 'ru');
+      assert.equal(await page.inputValue('#editor'), 'мама');
+      assert.equal(await page.textContent('#btn-live'), 'Авто-русский: ВКЛ');
+      assert.equal(await page.textContent('#stats'), '4 символа · 1 слово');
+      assert.ok((await page.textContent('#vk-container'))?.includes('Пробел'));
+
+      // Locale persists across reload
+      await page.reload();
+      assert.equal(await page.evaluate(() => document.documentElement.lang), 'ru');
+      assert.equal(await page.textContent('#btn-live'), 'Авто-русский: ВКЛ');
+      assert.equal(await page.textContent('#stats'), '0 символов · 0 слов');
     });
 
     const failed = results.filter((r) => r.status === 'FAIL');

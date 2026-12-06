@@ -16,7 +16,9 @@
     "restoreTitle": "Back to normal size",
     "restoreAria": "Restore window",
     "closeTitle": "Hide Stroka in the background",
-    "closeAria": "Hide window"
+    "closeAria": "Hide window",
+    "languageTitle": "Change language",
+    "languageAria": "Interface language"
   },
   "toolbar": {
     "liveOn": "Auto Russian: ON",
@@ -30,7 +32,7 @@
     "keysAria": "On-screen Russian keyboard"
   },
   "editor": {
-    "placeholder": "Type Russian using regular English keys (try privet or spasibo). Press Ctrl+Enter to copy and tuck Stroka away, or Esc to hide it."
+    "placeholder": "Type Russian using regular Latin keys (try privet or spasibo). Press Ctrl+Enter to copy and tuck Stroka away, or Esc to hide it."
   },
   "keyboard": {
     "shift": "Shift",
@@ -38,17 +40,21 @@
     "backspace": "⌫ Back"
   },
   "footer": {
-    "charOne": "character",
-    "charMany": "characters",
-    "wordOne": "word",
-    "wordMany": "words",
-    "stats": "{{chars}} {{charLabel}} · {{words}} {{wordLabel}}"
+    "chars": {
+      "one": "{{count}} character",
+      "other": "{{count}} characters"
+    },
+    "words": {
+      "one": "{{count}} word",
+      "other": "{{count}} words"
+    },
+    "stats": "{{charsPart}} · {{wordsPart}}"
   },
   "actions": {
     "toCyrillic": "To Russian",
     "toCyrillicTitle": "Turn already typed text into Russian",
-    "toLatin": "To English",
-    "toLatinTitle": "Turn Russian text back into English letters",
+    "toLatin": "To Latin",
+    "toLatinTitle": "Turn Russian text back into Latin letters",
     "clear": "Clear",
     "clearTitle": "Clear all text",
     "copy": "Copy",
