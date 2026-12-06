@@ -4,35 +4,44 @@
     "subtitle": "Строка",
     "documentTitle": "Stroka · Строка",
     "hotkeyBadge": "Ctrl+Alt+T",
-    "hotkeyTitle": "Open or hide Stroka from anywhere"
+    "hotkeyAria": "Keyboard shortcuts",
+    "hotkeyUnavailable": "Global Ctrl+Alt+T shortcut is in use by another app"
   },
   "window": {
-    "pinTitle": "Keep Stroka above other windows",
     "pinAria": "Always on top",
-    "minimizeTitle": "Minimize window",
+    "themeLightAria": "Light theme",
+    "themeDarkAria": "Dark theme",
     "minimizeAria": "Minimize",
-    "maximizeTitle": "Fill the screen",
     "maximizeAria": "Maximize window",
-    "restoreTitle": "Back to normal size",
     "restoreAria": "Restore window",
-    "closeTitle": "Hide Stroka in the background",
     "closeAria": "Hide window",
-    "languageTitle": "Change language",
     "languageAria": "Interface language"
   },
+  "tray": {
+    "tooltip": "Stroka · Строка (Ctrl+Alt+T)",
+    "toggle": "Show or hide Stroka (Ctrl+Alt+T)",
+    "quit": "Quit"
+  },
+  "shortcuts": {
+    "title": "Shortcuts",
+    "closeAria": "Close shortcuts",
+    "globalToggle": "Show or hide Stroka anywhere",
+    "switchMode": "Switch Russian / Latin mode",
+    "copyHide": "Copy text & hide Stroka",
+    "hideWindow": "Hide window"
+  },
   "toolbar": {
-    "liveOn": "Auto Russian: ON",
-    "liveOff": "Auto Russian: OFF",
-    "liveTitle": "Switch between Russian typing and normal letters",
+    "modeAria": "Typing mode",
+    "modeRussian": "Russian",
+    "modeLatin": "Latin",
     "mapLabel": "Guide",
-    "mapTitle": "See which keys type each Russian letter",
     "mapAria": "Letter guide",
+    "insertHintAria": "Insert {{char}}",
     "keysLabel": "Keyboard",
-    "keysTitle": "Open clickable Russian keys on screen",
     "keysAria": "On-screen Russian keyboard"
   },
   "editor": {
-    "placeholder": "Type Russian using regular Latin keys (try privet or spasibo). Press Ctrl+Enter to copy and tuck Stroka away, or Esc to hide it."
+    "placeholder": "Type Russian with Latin keys (e.g. privet, spasibo)…"
   },
   "keyboard": {
     "shift": "Shift",
@@ -48,19 +57,16 @@
       "one": "{{count}} word",
       "other": "{{count}} words"
     },
-    "stats": "{{charsPart}} · {{wordsPart}}"
+    "stats": "{{charsPart}} · {{wordsPart}}",
+    "selected": "· {{count}} selected"
   },
   "actions": {
     "toCyrillic": "To Russian",
-    "toCyrillicTitle": "Turn already typed text into Russian",
     "toLatin": "To Latin",
-    "toLatinTitle": "Turn Russian text back into Latin letters",
     "clear": "Clear",
-    "clearTitle": "Clear all text",
+    "undoClear": "Undo clear",
     "copy": "Copy",
-    "copyTitle": "Copy text to clipboard",
-    "copyHide": "Copy & Hide",
-    "copyHideTitle": "Copy text and hide Stroka",
-    "copied": "Copied!"
+    "copied": "Copied!",
+    "copyError": "Clipboard unavailable"
   }
 }

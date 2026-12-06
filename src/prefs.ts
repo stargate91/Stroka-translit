@@ -1,12 +1,15 @@
 import { isLocaleCode, type LocaleCode } from './i18n';
 import { logWarn } from './logger';
 
+type ThemeMode = 'dark' | 'light';
+
 export interface AppPrefs {
   liveEnabled: boolean;
   showKeyboard: boolean;
   showHints: boolean;
   alwaysOnTop: boolean;
   locale: LocaleCode;
+  theme: ThemeMode;
 }
 
 export interface KeyValueStorage {
@@ -23,7 +26,12 @@ const DEFAULT_PREFS: AppPrefs = {
   showHints: false,
   alwaysOnTop: false,
   locale: 'en',
+  theme: 'dark',
 };
+
+function isThemeMode(raw: unknown): raw is ThemeMode {
+  return raw === 'dark' || raw === 'light';
+}
 
 function getDefaultStorage(): KeyValueStorage | null {
   try {
@@ -51,6 +59,7 @@ export function loadPrefs(storage: KeyValueStorage | null = getDefaultStorage())
         showHints: parsed.showHints ?? DEFAULT_PREFS.showHints,
         alwaysOnTop: parsed.alwaysOnTop ?? DEFAULT_PREFS.alwaysOnTop,
         locale: isLocaleCode(parsed.locale) ? parsed.locale : DEFAULT_PREFS.locale,
+        theme: isThemeMode(parsed.theme) ? parsed.theme : DEFAULT_PREFS.theme,
       };
     }
   } catch (err) {

@@ -8,7 +8,7 @@ const FLAG_SVGS: Record<LocaleCode, string> = {
 
 export interface LanguageMenuHandle {
   isOpen(): boolean;
-  close(): void;
+  close(options?: { restoreFocus?: boolean }): void;
   syncLocale(locale: LocaleCode): void;
 }
 
@@ -33,6 +33,7 @@ export function initLanguageMenu(
           type="button"
           role="menuitemradio"
           aria-checked="${String(opt.code === currentLocale)}"
+          tabindex="-1"
           data-locale="${opt.code}"
         >
           <span class="lang-flag">${FLAG_SVGS[opt.code]}</span>
@@ -49,7 +50,6 @@ export function initLanguageMenu(
       return;
     }
     trigger.innerHTML = `<span class="lang-flag">${FLAG_SVGS[active.code]}</span><span>${active.shortLabel}</span>`;
-    trigger.dataset['tooltip'] = t('window.languageTitle');
     trigger.setAttribute('aria-label', t('window.languageAria'));
     trigger.setAttribute('aria-expanded', String(open));
   }
@@ -61,8 +61,33 @@ export function initLanguageMenu(
     trigger.classList.toggle('is-active', open);
   }
 
+  function getMenuItems(): HTMLButtonElement[] {
+    return Array.from(menu.querySelectorAll<HTMLButtonElement>('.lang-option'));
+  }
+
+  function focusMenuItem(targetIndex?: number): void {
+    const items = getMenuItems();
+    if (items.length === 0) {
+      return;
+    }
+    const idx =
+      targetIndex ?? Math.max(0, items.findIndex((item) => item.classList.contains('is-active')));
+    items[idx]?.focus();
+  }
+
   trigger.addEventListener('click', () => {
     setOpen(!open);
+  });
+
+  trigger.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!open) {
+        setOpen(true);
+      }
+      const items = getMenuItems();
+      focusMenuItem(e.key === 'ArrowUp' ? items.length - 1 : undefined);
+    }
   });
 
   menu.addEventListener('click', (e) => {
@@ -73,8 +98,34 @@ export function initLanguageMenu(
     }
     const chosen = SUPPORTED_LOCALES.find((o) => o.code === raw)?.code;
     setOpen(false);
+    if (e.detail === 0) {
+      trigger.focus();
+    }
     if (chosen && chosen !== currentLocale) {
       onSelect(chosen);
+    }
+  });
+
+  menu.addEventListener('keydown', (e) => {
+    const items = getMenuItems();
+    if (items.length === 0) {
+      return;
+    }
+    const activeIdx = items.indexOf(document.activeElement as HTMLButtonElement);
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      focusMenuItem((activeIdx + 1) % items.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      focusMenuItem((activeIdx - 1 + items.length) % items.length);
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      focusMenuItem(0);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      focusMenuItem(items.length - 1);
+    } else if (e.key === 'Tab') {
+      setOpen(false);
     }
   });
 
@@ -95,8 +146,11 @@ export function initLanguageMenu(
     isOpen(): boolean {
       return open;
     },
-    close(): void {
+    close(options?: { restoreFocus?: boolean }): void {
       setOpen(false);
+      if (options?.restoreFocus) {
+        trigger.focus();
+      }
     },
     syncLocale(locale: LocaleCode): void {
       currentLocale = locale;

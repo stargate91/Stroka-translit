@@ -63,6 +63,12 @@ const PLURAL_RULES: Record<LocaleCode, Intl.PluralRules> = {
   ru: new Intl.PluralRules('ru'),
 };
 
+const NUMBER_FORMATS: Record<LocaleCode, Intl.NumberFormat> = {
+  en: new Intl.NumberFormat('en'),
+  hu: new Intl.NumberFormat('hu'),
+  ru: new Intl.NumberFormat('ru'),
+};
+
 let activeLocale: LocaleCode = 'en';
 
 function resolveNode(dict: TranslationDictionary, key: string): unknown {
@@ -131,6 +137,10 @@ export function t(
   return interpolate(resolved ?? key, params);
 }
 
+export function formatNumber(count: number): string {
+  return NUMBER_FORMATS[activeLocale].format(count);
+}
+
 /**
  * Resolve a CLDR pluralized string (`one`, `few`, `many`, `other`) via `Intl.PluralRules`.
  */
@@ -143,11 +153,11 @@ export function tp(
   const table = resolvePluralTable(dict, key) ?? resolvePluralTable(LOCALES.en, key);
   if (!table) {
     logWarn('i18n', `Missing plural translation key: ${key}`);
-    return String(count);
+    return formatNumber(count);
   }
   const category = PLURAL_RULES[activeLocale].select(count);
   const template = table[category] ?? table.other;
-  return interpolate(template, { ...params, count });
+  return interpolate(template, { ...params, count: formatNumber(count) });
 }
 
 /**
@@ -158,4 +168,11 @@ export function formatStats(chars: number, words: number): string {
     charsPart: tp('footer.chars', chars),
     wordsPart: tp('footer.words', words),
   });
+}
+
+/**
+ * Format the active editor selection character count for the status bar.
+ */
+export function formatSelection(selectedChars: number): string {
+  return t('footer.selected', { count: formatNumber(selectedChars) });
 }

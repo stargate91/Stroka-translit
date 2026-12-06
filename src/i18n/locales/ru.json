@@ -4,35 +4,44 @@
     "subtitle": "Строка",
     "documentTitle": "Stroka · Строка",
     "hotkeyBadge": "Ctrl+Alt+T",
-    "hotkeyTitle": "Открыть или скрыть Stroka откуда угодно"
+    "hotkeyAria": "Горячие клавиши",
+    "hotkeyUnavailable": "Горячая клавиша Ctrl+Alt+T занята другим приложением"
   },
   "window": {
-    "pinTitle": "Держать Stroka поверх других окон",
     "pinAria": "Поверх всех окон",
-    "minimizeTitle": "Свернуть окно",
+    "themeLightAria": "Светлая тема",
+    "themeDarkAria": "Тёмная тема",
     "minimizeAria": "Свернуть",
-    "maximizeTitle": "На весь экран",
     "maximizeAria": "Развернуть окно",
-    "restoreTitle": "Обычный размер",
     "restoreAria": "Восстановить окно",
-    "closeTitle": "Скрыть Stroka в трей",
     "closeAria": "Скрыть окно",
-    "languageTitle": "Сменить язык",
     "languageAria": "Язык интерфейса"
   },
+  "tray": {
+    "tooltip": "Stroka · Строка (Ctrl+Alt+T)",
+    "toggle": "Показать или скрыть Stroka (Ctrl+Alt+T)",
+    "quit": "Выход"
+  },
+  "shortcuts": {
+    "title": "Горячие клавиши",
+    "closeAria": "Закрыть список клавиш",
+    "globalToggle": "Открыть / скрыть из любого окна",
+    "switchMode": "Режим Русский / Латиница",
+    "copyHide": "Скопировать и скрыть",
+    "hideWindow": "Скрыть окно"
+  },
   "toolbar": {
-    "liveOn": "Авто-русский: ВКЛ",
-    "liveOff": "Авто-русский: ВЫКЛ",
-    "liveTitle": "Переключить русский ввод и обычные буквы",
+    "modeAria": "Режим ввода",
+    "modeRussian": "Русский",
+    "modeLatin": "Латиница",
     "mapLabel": "Справка",
-    "mapTitle": "Какие клавиши вводят русские буквы",
     "mapAria": "Таблица раскладки",
+    "insertHintAria": "Вставить {{char}}",
     "keysLabel": "Клавиатура",
-    "keysTitle": "Открыть экранную русскую клавиатуру",
     "keysAria": "Экранная клавиатура"
   },
   "editor": {
-    "placeholder": "Пишите по-русски обычными латинскими клавишами (например, privet или spasibo). Ctrl+Enter скопирует текст и скроет окно, Esc — скроет."
+    "placeholder": "Пишите по-русски латинскими клавишами (напр. privet, spasibo)…"
   },
   "keyboard": {
     "shift": "Shift",
@@ -52,19 +61,16 @@
       "many": "{{count}} слов",
       "other": "{{count}} слов"
     },
-    "stats": "{{charsPart}} · {{wordsPart}}"
+    "stats": "{{charsPart}} · {{wordsPart}}",
+    "selected": "· {{count}} выбрано"
   },
   "actions": {
     "toCyrillic": "В русский",
-    "toCyrillicTitle": "Преобразовать набранный текст в русский",
     "toLatin": "В латиницу",
-    "toLatinTitle": "Преобразовать русский текст обратно в латиницу",
     "clear": "Очистить",
-    "clearTitle": "Очистить весь текст",
+    "undoClear": "Вернуть",
     "copy": "Копировать",
-    "copyTitle": "Скопировать текст в буфер обмена",
-    "copyHide": "Копировать и скрыть",
-    "copyHideTitle": "Скопировать текст и скрыть Stroka",
-    "copied": "Скопировано!"
+    "copied": "Скопировано!",
+    "copyError": "Буфер недоступен"
   }
 }

@@ -8,10 +8,56 @@ mod e2e_tests;
 
 use tauri::{
     menu::{Menu, MenuItem},
-    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent},
     Manager,
 };
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+
+struct TrayControls {
+    tray: TrayIcon<tauri::Wry>,
+    toggle_item: MenuItem<tauri::Wry>,
+    quit_item: MenuItem<tauri::Wry>,
+}
+
+struct TrayMenuState(std::sync::Mutex<Option<TrayControls>>);
+struct ShortcutStatusState(std::sync::atomic::AtomicBool);
+
+#[tauri::command]
+fn is_global_shortcut_active(state: tauri::State<'_, ShortcutStatusState>) -> bool {
+    state.0.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[tauri::command]
+fn set_tray_locale(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, TrayMenuState>,
+    tooltip: String,
+    toggle_label: String,
+    quit_label: String,
+    window_title: String,
+) {
+    if let Ok(guard) = state.0.lock() {
+        if let Some(controls) = guard.as_ref() {
+            if let Err(err) = controls.tray.set_tooltip(Some(&tooltip)) {
+                logger::warn("tray", &format!("Failed to update tray tooltip: {err}"));
+            }
+            if let Err(err) = controls.toggle_item.set_text(&toggle_label) {
+                logger::warn(
+                    "tray",
+                    &format!("Failed to update toggle menu label: {err}"),
+                );
+            }
+            if let Err(err) = controls.quit_item.set_text(&quit_label) {
+                logger::warn("tray", &format!("Failed to update quit menu label: {err}"));
+            }
+        }
+    }
+    if let Some(win) = app.get_webview_window("main") {
+        if let Err(err) = win.set_title(&window_title) {
+            logger::warn("window", &format!("Failed to update window title: {err}"));
+        }
+    }
+}
 
 #[tauri::command]
 fn log_frontend_event(level: String, source: String, message: String) {
@@ -77,14 +123,31 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     } else {
         logger::warn("tray", "Default window icon missing for tray setup");
     }
-    let _tray = tray_builder.build(app)?;
+    let tray = tray_builder.build(app)?;
+    if let Ok(mut guard) = app.state::<TrayMenuState>().0.lock() {
+        *guard = Some(TrayControls {
+            tray,
+            toggle_item,
+            quit_item,
+        });
+    }
 
     match app.global_shortcut().register("Ctrl+Alt+T") {
-        Ok(()) => logger::info("shortcut", "Registered global shortcut Ctrl+Alt+T"),
-        Err(err) => logger::error(
-            "shortcut",
-            &format!("Could not register global shortcut Ctrl+Alt+T: {err}"),
-        ),
+        Ok(()) => {
+            app.state::<ShortcutStatusState>()
+                .0
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+            logger::info("shortcut", "Registered global shortcut Ctrl+Alt+T");
+        }
+        Err(err) => {
+            app.state::<ShortcutStatusState>()
+                .0
+                .store(false, std::sync::atomic::Ordering::Relaxed);
+            logger::error(
+                "shortcut",
+                &format!("Could not register global shortcut Ctrl+Alt+T: {err}"),
+            );
+        }
     }
 
     if let Some(win) = app.get_webview_window("main") {
@@ -106,6 +169,10 @@ pub fn run() {
     let result = tauri::Builder::default()
         .manage(window_ops::AlwaysOnTopState::new())
         .manage(window_ops::DragState::new())
+        .manage(TrayMenuState(std::sync::Mutex::new(None)))
+        .manage(ShortcutStatusState(std::sync::atomic::AtomicBool::new(
+            false,
+        )))
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             logger::debug("single_instance", "Second instance activated main window");
             window_ops::show_and_focus_main(app);
@@ -127,6 +194,8 @@ pub fn run() {
             window_ops::step_window_drag,
             window_ops::end_window_drag,
             theme::read_user_theme,
+            set_tray_locale,
+            is_global_shortcut_active,
             log_frontend_event
         ])
         .setup(setup_app)

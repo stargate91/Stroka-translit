@@ -69,6 +69,7 @@ function buildTauriHarnessScript(initConfig = {}) {
       maximized: Boolean(config.maximized),
       minimized: false,
       clipboardFailTauri: Boolean(config.clipboardFailTauri),
+      hotkeyBlocked: Boolean(config.hotkeyBlocked),
       themeCss: config.themeCss ?? null,
     };
 
@@ -125,6 +126,9 @@ function buildTauriHarnessScript(initConfig = {}) {
         }
         if (cmd === 'read_user_theme') {
           return state.themeCss;
+        }
+        if (cmd === 'is_global_shortcut_active') {
+          return !state.hotkeyBlocked;
         }
         if (cmd === 'hide_main_window') {
           return null;
@@ -289,7 +293,8 @@ async function run() {
       await page.click('#editor');
       await page.keyboard.type('otkroj ');
       await page.keyboard.press('F2');
-      assert.equal(await page.textContent('#btn-live'), 'Auto Russian: OFF');
+      assert.equal(await page.getAttribute('#btn-mode-latin', 'aria-pressed'), 'true');
+      assert.equal(await page.getAttribute('#btn-mode-ru', 'aria-pressed'), 'false');
       await page.keyboard.type('https://swaya.xyz');
       assert.equal(await page.inputValue('#editor'), 'открой https://swaya.xyz');
     });
@@ -353,13 +358,13 @@ async function run() {
 
     await testScenario(
       'E2E-13',
-      'Opening both Guide and Keyboard at 480x320 keeps Copy & Hide in viewport',
+      'Opening both Guide and Keyboard at 480x320 keeps Copy in viewport',
       async ({ page }) => {
         await page.click('#btn-hints');
         await page.click('#btn-vk');
-        const box = await page.locator('#btn-copy-hide').boundingBox();
-        assert.ok(box, 'Copy & Hide button should have bounding box');
-        assert.ok(box.y >= 0 && box.y + box.height <= 320, `Copy & Hide clipped outside 320px viewport: bottom=${box.y + box.height}`);
+        const box = await page.locator('#btn-copy').boundingBox();
+        assert.ok(box, 'Copy button should have bounding box');
+        assert.ok(box.y >= 0 && box.y + box.height <= 320, `Copy clipped outside 320px viewport: bottom=${box.y + box.height}`);
       },
       {},
       { width: 480, height: 320 },
@@ -417,9 +422,14 @@ async function run() {
       async ({ page }) => {
         await page.click('#editor');
         await page.keyboard.type('vazhnyj tekst');
-        await page.click('#btn-copy-hide');
+        await page.keyboard.press('Control+Enter');
         await page.waitForTimeout(80);
-        assert.equal(await page.textContent('#btn-copy-hide'), 'Copy & Hide');
+        assert.equal(await page.textContent('#btn-copy'), 'Copy');
+        assert.equal(
+          await page.$eval('#btn-copy', (el) => el.classList.contains('is-error')),
+          true,
+        );
+        assert.equal(await page.textContent('#footer-status'), 'Clipboard unavailable');
         const ipcState = await page.evaluate(() => window.__STROKA_E2E__);
         assert.equal(ipcState.ipcs.some((c) => c.cmd === 'hide_main_window'), false);
         assert.ok(ipcState.logs.some((l) => l.level === 'error' && l.source === 'clipboard'));
@@ -456,9 +466,11 @@ async function run() {
     await testScenario('E2E-21', 'Custom titlebar drag sends drag IPCs, skips buttons, and dblclick maximizes', async ({ page }) => {
       const barBox = await page.locator('.ui-titlebar-drag').boundingBox();
       assert.ok(barBox);
-      await page.mouse.move(barBox.x + 120, barBox.y + 15);
+      const dragX = barBox.x + barBox.width - 24;
+      const dragY = barBox.y + barBox.height / 2;
+      await page.mouse.move(dragX, dragY);
       await page.mouse.down();
-      await page.mouse.move(barBox.x + 170, barBox.y + 30, { steps: 3 });
+      await page.mouse.move(dragX + 50, dragY + 15, { steps: 3 });
       await page.mouse.up();
       await page.waitForTimeout(50);
       const dragCmds = await page.evaluate(() =>
@@ -481,9 +493,10 @@ async function run() {
       );
       assert.equal(dragFromBtn, false);
 
-      await page.mouse.dblclick(barBox.x + 120, barBox.y + 15);
+      await page.mouse.dblclick(dragX, dragY);
       await page.waitForTimeout(50);
-      assert.equal(await page.textContent('#btn-max'), '❐');
+      assert.equal(await page.getAttribute('#btn-max', 'data-state'), 'maximized');
+      assert.equal(await page.locator('#btn-max svg').count(), 1);
     });
 
     // Feature 8: Preferences Persistence in real Chromium localStorage
@@ -491,9 +504,9 @@ async function run() {
       await page.click('#btn-pin');
       await page.click('#btn-vk');
       await page.click('#btn-hints');
-      await page.click('#btn-live');
+      await page.click('#btn-mode-latin');
       await page.reload({ waitUntil: 'networkidle' });
-      assert.equal(await page.textContent('#btn-live'), 'Auto Russian: OFF');
+      assert.equal(await page.getAttribute('#btn-mode-latin', 'aria-pressed'), 'true');
       assert.equal(await page.locator('#panel-vk').evaluate((e) => e.classList.contains('is-hidden')), false);
       assert.equal(await page.locator('#panel-hints').evaluate((e) => e.classList.contains('is-hidden')), false);
       assert.equal(await page.locator('#btn-pin').getAttribute('aria-pressed'), 'true');
@@ -507,9 +520,9 @@ async function run() {
       'E2E-23',
       'Legacy translit_ru_prefs_v1 migrates seamlessly to stroka_prefs_v1',
       async ({ page }) => {
-        assert.equal(await page.textContent('#btn-live'), 'Auto Russian: OFF');
+        assert.equal(await page.getAttribute('#btn-mode-latin', 'aria-pressed'), 'true');
         assert.equal(await page.locator('#btn-pin').getAttribute('aria-pressed'), 'true');
-        await page.click('#btn-live');
+        await page.click('#btn-mode-ru');
         const migrated = await page.evaluate(() => window.localStorage.getItem('stroka_prefs_v1'));
         assert.ok(migrated);
         assert.equal(JSON.parse(migrated).alwaysOnTop, true);
@@ -521,7 +534,7 @@ async function run() {
       'E2E-24',
       'Corrupt JSON in localStorage falls back cleanly to defaults and warns',
       async ({ page, consoleWarnings }) => {
-        assert.equal(await page.textContent('#btn-live'), 'Auto Russian: ON');
+        assert.equal(await page.getAttribute('#btn-mode-ru', 'aria-pressed'), 'true');
         assert.equal(await page.locator('#panel-vk').evaluate((e) => e.classList.contains('is-hidden')), true);
         assert.ok(consoleWarnings.some((w) => w.includes('[stroka:prefs]')));
       },
@@ -532,52 +545,51 @@ async function run() {
       'E2E-25',
       'Storage setItem quota error does not crash toggles and logs warning',
       async ({ page, consoleWarnings }) => {
-        await page.click('#btn-live');
-        assert.equal(await page.textContent('#btn-live'), 'Auto Russian: OFF');
+        await page.click('#btn-mode-latin');
+        assert.equal(await page.getAttribute('#btn-mode-latin', 'aria-pressed'), 'true');
         assert.ok(consoleWarnings.some((w) => w.includes('[stroka:prefs]')));
       },
       { failStorageSet: true },
     );
 
-    // Feature 9: Tooltips in Real Chrome Viewport
-    await testScenario('E2E-26', 'Tooltip flips below titlebar, above footer, shows kbd badge, stays in viewport', async ({ page }) => {
+    // Feature 9: Mini Shortcuts Modal (Zero floating tooltips)
+    await testScenario('E2E-26', 'Zero hover tooltips exist; hotkey badge opens clean 4-row Shortcuts modal', async ({ page }) => {
+      assert.equal(await page.locator('#stroka-tooltip').count(), 0);
+      assert.equal(await page.locator('[data-tooltip]').count(), 0);
+
+      // Hovering close button does not spawn any tooltip
       const closeBox = await page.locator('#btn-close').boundingBox();
       await page.mouse.move(closeBox.x + 8, closeBox.y + 8);
-      await page.waitForTimeout(420);
-      const topSide = await page.getAttribute('#stroka-tooltip', 'data-side');
-      assert.equal(topSide, 'bottom');
-      assert.ok((await page.textContent('#stroka-tooltip'))?.includes('Esc'));
-      const tip1 = await page.locator('#stroka-tooltip').boundingBox();
-      assert.ok(tip1 && tip1.x >= 8 && tip1.x + tip1.width <= 592, `tip1 out of bounds: ${JSON.stringify(tip1)}`);
+      await page.waitForTimeout(150);
+      assert.equal(await page.locator('#stroka-tooltip').count(), 0);
 
-      // Reset pointer away and wait past skipDelay
-      await page.mouse.move(300, 200);
-      await page.waitForTimeout(500);
-
-      const copyHideBox = await page.locator('#btn-copy-hide').boundingBox();
-      await page.mouse.move(copyHideBox.x + 16, copyHideBox.y + 10);
-      await page.waitForTimeout(420);
-      const botSide = await page.getAttribute('#stroka-tooltip', 'data-side');
-      assert.equal(botSide, 'top');
-      assert.ok((await page.textContent('#stroka-tooltip'))?.includes('Ctrl+Enter'));
-      const tip2 = await page.locator('#stroka-tooltip').boundingBox();
-      assert.ok(tip2 && tip2.x >= 8 && tip2.x + tip2.width <= 592, `tip2 out of bounds: ${JSON.stringify(tip2)}`);
+      // Clicking Ctrl+Alt+T badge opens Shortcuts modal centered cleanly in viewport
+      await page.click('#hotkey-badge');
+      assert.equal(await page.isVisible('#shortcuts-modal'), true);
+      assert.equal(await page.getAttribute('#hotkey-badge', 'aria-expanded'), 'true');
+      assert.equal(await page.locator('#shortcuts-list .shortcut-row').count(), 4);
+      const modalText = await page.textContent('#shortcuts-list');
+      assert.ok(modalText?.includes('Ctrl+Alt+T') && modalText.includes('F2') && modalText.includes('Ctrl+Enter') && modalText.includes('Esc'));
+      assert.ok(!modalText?.includes('Ctrl+Z') && !modalText?.includes('Ctrl+Shift+C'));
+      const cardBox = await page.locator('.modal-card').boundingBox();
+      assert.ok(cardBox && cardBox.x >= 8 && cardBox.x + cardBox.width <= 592, `Modal clipped: ${JSON.stringify(cardBox)}`);
     });
 
-    await testScenario('E2E-27', 'Tooltip skip-delay opens adjacent button immediately and refreshes live state', async ({ page }) => {
-      const cyrBox = await page.locator('#btn-to-cyr').boundingBox();
-      await page.mouse.move(cyrBox.x + 12, cyrBox.y + 10);
-      await page.waitForTimeout(420);
-      assert.equal(await page.getAttribute('#stroka-tooltip', 'aria-hidden'), 'false');
+    await testScenario('E2E-27', 'Shortcuts modal toggles on F1, closes on Esc without hiding window, and translates live', async ({ page }) => {
+      await page.click('#btn-lang');
+      await page.click('.lang-option[data-locale="hu"]');
 
-      const latBox = await page.locator('#btn-to-lat').boundingBox();
-      await page.mouse.move(latBox.x + 12, latBox.y + 10);
-      await page.waitForTimeout(80);
-      assert.equal(await page.getAttribute('#stroka-tooltip', 'aria-hidden'), 'false');
-      assert.ok((await page.textContent('#stroka-tooltip'))?.includes('Latin'));
+      await page.keyboard.press('F1');
+      assert.equal(await page.isVisible('#shortcuts-modal'), true);
+      assert.equal(await page.textContent('#shortcuts-title'), 'Gyorsbillentyűk');
 
-      await page.mouse.click(latBox.x + 12, latBox.y + 10);
-      assert.equal(await page.getAttribute('#stroka-tooltip', 'aria-hidden'), 'true');
+      // Esc closes modal cleanly without emitting hide_main_window and restores focus to #hotkey-badge
+      const hideBefore = await page.evaluate(() => window.__STROKA_E2E__.ipcs.filter((i) => i.cmd === 'hide_main_window').length);
+      await page.keyboard.press('Escape');
+      assert.equal(await page.isVisible('#shortcuts-modal'), false);
+      const hideAfter = await page.evaluate(() => window.__STROKA_E2E__.ipcs.filter((i) => i.cmd === 'hide_main_window').length);
+      assert.equal(hideAfter, hideBefore);
+      assert.equal(await page.evaluate(() => document.activeElement?.id), 'hotkey-badge');
     });
 
     // Feature 10 & 11 Frontend: External Theme Hot-Reload + Sanitization + Global Error Forwarding
@@ -641,8 +653,9 @@ async function run() {
       await page.click('#btn-lang');
       await page.click('.lang-option[data-locale="hu"]');
       assert.equal(await page.evaluate(() => document.documentElement.lang), 'hu');
-      assert.equal(await page.textContent('#btn-live'), 'Auto orosz: BE');
-      assert.equal(await page.textContent('#btn-copy-hide'), 'Másolás & Elrejtés');
+      assert.equal(await page.textContent('#btn-mode-ru'), 'Orosz');
+      assert.equal(await page.textContent('#btn-mode-latin'), 'Latin');
+      assert.equal(await page.textContent('#btn-copy'), 'Másolás');
 
       await page.click('#btn-vk');
       assert.ok((await page.textContent('#vk-container'))?.includes('Szóköz'));
@@ -657,16 +670,152 @@ async function run() {
       await page.click('.lang-option[data-locale="ru"]');
       assert.equal(await page.evaluate(() => document.documentElement.lang), 'ru');
       assert.equal(await page.inputValue('#editor'), 'мама');
-      assert.equal(await page.textContent('#btn-live'), 'Авто-русский: ВКЛ');
+      assert.equal(await page.textContent('#btn-mode-ru'), 'Русский');
+      assert.equal(await page.textContent('#btn-mode-latin'), 'Латиница');
       assert.equal(await page.textContent('#stats'), '4 символа · 1 слово');
       assert.ok((await page.textContent('#vk-container'))?.includes('Пробел'));
 
       // Locale persists across reload
       await page.reload();
       assert.equal(await page.evaluate(() => document.documentElement.lang), 'ru');
-      assert.equal(await page.textContent('#btn-live'), 'Авто-русский: ВКЛ');
+      assert.equal(await page.textContent('#btn-mode-ru'), 'Русский');
       assert.equal(await page.textContent('#stats'), '0 символов · 0 слов');
     });
+
+    await testScenario('E2E-31', 'Undo/Redo, Undo-Clear recovery, and empty-state disabled guards work end to end', async ({ page }) => {
+      // Empty state: conversion/clear/copy disabled cleanly
+      assert.equal(await page.isDisabled('#btn-to-cyr'), true);
+      assert.equal(await page.isDisabled('#btn-to-lat'), true);
+      assert.equal(await page.isDisabled('#btn-clear'), true);
+      assert.equal(await page.isDisabled('#btn-copy'), true);
+      assert.equal(await page.locator('#btn-copy-hide').count(), 0);
+
+      await page.click('#editor');
+      await page.keyboard.type('privet mir');
+      assert.equal(await page.inputValue('#editor'), 'привет мир');
+      assert.equal(await page.isDisabled('#btn-clear'), false);
+      assert.equal(await page.isDisabled('#btn-copy'), false);
+
+      // Batch transform undo + redo via keyboard shortcuts
+      await page.click('#btn-to-lat');
+      assert.equal(await page.inputValue('#editor'), 'privet mir');
+      await page.keyboard.press('Control+z');
+      assert.equal(await page.inputValue('#editor'), 'привет мир');
+      await page.keyboard.press('Control+y');
+      assert.equal(await page.inputValue('#editor'), 'privet mir');
+
+      // Clear shows 1-click Undo recovery pill
+      await page.click('#btn-clear');
+      assert.equal(await page.inputValue('#editor'), '');
+      assert.equal(await page.isVisible('#btn-undo-clear'), true);
+      await page.click('#btn-undo-clear');
+      assert.equal(await page.inputValue('#editor'), 'privet mir');
+      assert.equal(await page.isVisible('#btn-undo-clear'), false);
+
+      // Typing after Clear dismisses Undo-Clear pill cleanly
+      await page.click('#btn-clear');
+      assert.equal(await page.isVisible('#btn-undo-clear'), true);
+      await page.keyboard.type('da');
+      assert.equal(await page.inputValue('#editor'), 'да');
+      assert.equal(await page.isVisible('#btn-undo-clear'), false);
+    });
+
+    await testScenario('E2E-32', 'Keyboard language nav, raw-mode editor cues, and tray locale IPC work end to end', async ({ page }) => {
+      // Initial tray locale IPC synced on boot
+      const bootTray = await page.evaluate(() =>
+        window.__STROKA_E2E__.ipcs.filter((i) => i.cmd === 'set_tray_locale').at(-1),
+      );
+      assert.equal(bootTray?.args?.quitLabel, 'Quit');
+
+      // Keyboard navigation in #lang-menu: ArrowDown opens & navigates, Enter selects Hungarian
+      await page.focus('#btn-lang');
+      await page.keyboard.press('ArrowDown');
+      assert.equal(await page.getAttribute('#btn-lang', 'aria-expanded'), 'true');
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('Enter');
+      assert.equal(await page.evaluate(() => document.documentElement.lang), 'hu');
+      assert.equal(await page.evaluate(() => document.activeElement?.id), 'btn-lang');
+
+      const huTray = await page.evaluate(() =>
+        window.__STROKA_E2E__.ipcs.filter((i) => i.cmd === 'set_tray_locale').at(-1),
+      );
+      assert.equal(huTray?.args?.quitLabel, 'Kilépés');
+
+      // Raw Latin mode toggles dashed editor border and spellcheck=false
+      await page.keyboard.press('F2');
+      assert.equal(await page.$eval('#editor', (el) => el.classList.contains('is-raw')), true);
+      assert.equal(await page.$eval('#editor', (el) => el.spellcheck), false);
+
+      // Escape closes opened language menu and restores focus cleanly
+      await page.focus('#btn-lang');
+      await page.keyboard.press('ArrowDown');
+      assert.equal(await page.getAttribute('#btn-lang', 'aria-expanded'), 'true');
+      await page.keyboard.press('Escape');
+      assert.equal(await page.getAttribute('#btn-lang', 'aria-expanded'), 'false');
+      assert.equal(await page.evaluate(() => document.activeElement?.id), 'btn-lang');
+    });
+
+    await testScenario('E2E-33', 'Monochrome SVG titlebar icons, segmented mode control, and live selection counter', async ({ page }) => {
+      assert.equal(await page.locator('.ui-window-controls > button.ui-btn-win svg').count(), 5);
+      assert.equal(await page.locator('#mode-switch .ui-seg-btn').count(), 2);
+
+      const boxOn = await page.locator('#mode-switch').boundingBox();
+      await page.click('#btn-mode-latin');
+      const boxOff = await page.locator('#mode-switch').boundingBox();
+      assert.ok(boxOn && boxOff && Math.abs(boxOn.width - boxOff.width) < 0.5);
+      assert.equal(await page.getAttribute('#btn-mode-latin', 'aria-pressed'), 'true');
+      assert.equal(await page.getAttribute('#btn-mode-ru', 'aria-pressed'), 'false');
+
+      await page.click('#editor');
+      await page.keyboard.type('privet mir');
+      assert.equal(await page.inputValue('#editor'), 'privet mir');
+      assert.equal(await page.isVisible('#selection-stats'), false);
+
+      await page.$eval('#editor', (el) => {
+        el.focus();
+        el.setSelectionRange(0, 6);
+        el.dispatchEvent(new Event('select'));
+      });
+      assert.equal(await page.isVisible('#selection-stats'), true);
+      assert.equal(await page.textContent('#selection-stats'), '· 6 selected');
+
+      await page.$eval('#editor', (el) => {
+        el.setSelectionRange(6, 6);
+        el.dispatchEvent(new Event('select'));
+      });
+      assert.equal(await page.isVisible('#selection-stats'), false);
+    });
+
+    await testScenario('E2E-34', 'Clickable guide chips insert Cyrillic at caret and Dark/Light theme persists', async ({ page }) => {
+      await page.click('#btn-hints');
+      await page.click('#editor');
+      await page.keyboard.type('boro');
+      await page.locator('#cheatsheet .ui-chip-btn', { hasText: 'щ' }).click();
+      assert.equal(await page.inputValue('#editor'), 'борощ');
+      assert.equal(await page.evaluate(() => document.activeElement?.id), 'editor');
+
+      // Toggle built-in Dark -> Light theme and verify background + reload persistence
+      assert.equal(await page.evaluate(() => document.documentElement.dataset['theme'] ?? 'dark'), 'dark');
+      await page.click('#btn-theme');
+      assert.equal(await page.evaluate(() => document.documentElement.dataset['theme']), 'light');
+      assert.equal(await page.locator('.app-shell').evaluate((el) => getComputedStyle(el).backgroundColor), 'rgb(244, 244, 246)');
+
+      await page.reload();
+      assert.equal(await page.evaluate(() => document.documentElement.dataset['theme']), 'light');
+      assert.equal(await page.locator('.app-shell').evaluate((el) => getComputedStyle(el).backgroundColor), 'rgb(244, 244, 246)');
+    });
+
+    await testScenario(
+      'E2E-35',
+      'Global shortcut registration failure warns on hotkey badge and inside shortcuts modal',
+      async ({ page }) => {
+        assert.equal(await page.locator('#hotkey-badge').evaluate((el) => el.classList.contains('is-warn')), true);
+        await page.click('#hotkey-badge');
+        assert.equal(await page.isVisible('#shortcuts-warn'), true);
+        assert.ok((await page.textContent('#shortcuts-warn'))?.includes('another app'));
+      },
+      { hotkeyBlocked: true },
+    );
 
     const failed = results.filter((r) => r.status === 'FAIL');
     console.log(`\nBrowser E2E Summary: ${results.length - failed.length}/${results.length} passed, ${failed.length} failed.`);

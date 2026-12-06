@@ -2,28 +2,34 @@ import './styles/fonts.css';
 import './style.css';
 
 import strokaLogoSvg from './assets/stroka-logo.svg?raw';
+import { createEditorController } from './editorController';
 import { formatStats, setLocale, t } from './i18n';
 import { createVirtualKeyboard } from './keyboard';
 import { initLanguageMenu } from './languageMenu';
-import { installGlobalErrorHandlers, logError, logInfo } from './logger';
+import { installGlobalErrorHandlers, logInfo } from './logger';
 import {
-  copyTextToClipboard,
   hideMainWindow,
+  isGlobalShortcutActive,
   isMainWindowMaximized,
   minimizeMainWindow,
   onWindowFocusRequest,
   setAlwaysOnTop,
+  setTrayLocale,
   toggleMaximizeMainWindow,
 } from './platform';
 import { loadPrefs, savePrefs } from './prefs';
+import { initShortcutsModal } from './shortcutsModal';
 import { initThemeSync } from './theme';
-import { initTooltips } from './tooltip';
 import {
-  applyLiveTranslit,
-  cyrillicToLatin,
-  latinToCyrillic,
-  MAPPING_HINTS,
-} from './translit';
+  CLOSE_ICON_SVG,
+  MAXIMIZE_ICON_SVG,
+  MINIMIZE_ICON_SVG,
+  MOON_ICON_SVG,
+  PIN_ICON_SVG,
+  RESTORE_ICON_SVG,
+  SUN_ICON_SVG,
+} from './titlebarIcons';
+import { MAPPING_HINTS } from './translit';
 import { bindTitlebarDrag } from './windowDrag';
 
 function requireEl<T extends Element>(
@@ -43,8 +49,18 @@ initThemeSync();
 const prefs = loadPrefs();
 setLocale(prefs.locale);
 document.documentElement.lang = prefs.locale;
-let prevValue = '';
 let currentMaximized = false;
+let hotkeyActive = true;
+
+function applyThemeAttribute(): void {
+  if (prefs.theme === 'light') {
+    document.documentElement.dataset['theme'] = 'light';
+  } else {
+    delete document.documentElement.dataset['theme'];
+  }
+}
+
+applyThemeAttribute();
 
 const app = requireEl('#app', HTMLDivElement);
 document.title = t('app.documentTitle');
@@ -55,38 +71,41 @@ app.innerHTML = `
       <div class="ui-titlebar-drag">
         <span class="brand-badge" aria-hidden="true">${strokaLogoSvg}</span>
         <span class="brand-title"><span id="brand-name">${t('app.name')}</span> <span id="brand-sub" class="brand-sub">· ${t('app.subtitle')}</span></span>
-        <span id="hotkey-badge" class="ui-kbd" data-tooltip="${t('app.hotkeyTitle')}" data-tooltip-kbd="Ctrl+Alt+T" data-tooltip-side="bottom">${t('app.hotkeyBadge')}</span>
+        <button id="hotkey-badge" class="ui-kbd ui-kbd-btn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="${t('app.hotkeyAria')}">${t('app.hotkeyBadge')}</button>
       </div>
       <div class="ui-window-controls">
         <div id="lang-wrap" class="lang-wrap">
           <button id="btn-lang" class="ui-btn ui-btn-ghost ui-btn-win lang-trigger" type="button"></button>
           <div id="lang-menu" class="lang-menu is-hidden" role="menu"></div>
         </div>
+        <button id="btn-theme" class="ui-btn ui-btn-ghost ui-btn-win" type="button"></button>
         <span class="ui-titlebar-divider" aria-hidden="true"></span>
-        <button id="btn-pin" class="ui-btn ui-btn-ghost ui-btn-win" type="button" data-tooltip="${t('window.pinTitle')}" data-tooltip-side="bottom" aria-label="${t('window.pinAria')}">📌</button>
-        <button id="btn-min" class="ui-btn ui-btn-ghost ui-btn-win" type="button" data-tooltip="${t('window.minimizeTitle')}" data-tooltip-side="bottom" aria-label="${t('window.minimizeAria')}">─</button>
-        <button id="btn-max" class="ui-btn ui-btn-ghost ui-btn-win" type="button" data-tooltip="${t('window.maximizeTitle')}" data-tooltip-side="bottom" aria-label="${t('window.maximizeAria')}">□</button>
-        <button id="btn-close" class="ui-btn ui-btn-ghost ui-btn-win ui-btn-win-close" type="button" data-tooltip="${t('window.closeTitle')}" data-tooltip-kbd="Esc" data-tooltip-side="bottom" aria-label="${t('window.closeAria')}">✕</button>
+        <button id="btn-pin" class="ui-btn ui-btn-ghost ui-btn-win" type="button" aria-label="${t('window.pinAria')}">${PIN_ICON_SVG}</button>
+        <button id="btn-min" class="ui-btn ui-btn-ghost ui-btn-win" type="button" aria-label="${t('window.minimizeAria')}">${MINIMIZE_ICON_SVG}</button>
+        <button id="btn-max" class="ui-btn ui-btn-ghost ui-btn-win" type="button" data-state="restored" aria-label="${t('window.maximizeAria')}">${MAXIMIZE_ICON_SVG}</button>
+        <button id="btn-close" class="ui-btn ui-btn-ghost ui-btn-win ui-btn-win-close" type="button" aria-label="${t('window.closeAria')}">${CLOSE_ICON_SVG}</button>
       </div>
     </header>
 
     <div class="app-body">
       <div class="toolbar">
-        <div class="ui-inline">
-          <button id="btn-live" class="ui-btn" type="button" data-tooltip="${t('toolbar.liveTitle')}" data-tooltip-kbd="F2">${t('toolbar.liveOn')}</button>
+        <div
+          id="mode-switch"
+          class="ui-segmented"
+          role="group"
+          aria-label="${t('toolbar.modeAria')}"
+        >
+          <button id="btn-mode-ru" class="ui-seg-btn" type="button" aria-pressed="true">${t('toolbar.modeRussian')}</button>
+          <button id="btn-mode-latin" class="ui-seg-btn" type="button" aria-pressed="false">${t('toolbar.modeLatin')}</button>
         </div>
         <div class="ui-inline">
-          <button id="btn-hints" class="ui-btn" type="button" data-tooltip="${t('toolbar.mapTitle')}">${t('toolbar.mapLabel')}</button>
-          <button id="btn-vk" class="ui-btn" type="button" data-tooltip="${t('toolbar.keysTitle')}">${t('toolbar.keysLabel')}</button>
+          <button id="btn-hints" class="ui-btn" type="button">${t('toolbar.mapLabel')}</button>
+          <button id="btn-vk" class="ui-btn" type="button">${t('toolbar.keysLabel')}</button>
         </div>
       </div>
 
       <section id="panel-hints" class="ui-panel is-hidden" aria-label="${t('toolbar.mapAria')}">
-        <div class="cheatsheet">
-          ${MAPPING_HINTS.map(
-            (h) => `<span class="ui-chip"><span class="hint-lat">${h.lat}</span><span class="hint-cyr">${h.cyr}</span></span>`,
-          ).join('')}
-        </div>
+        <div id="cheatsheet" class="cheatsheet"></div>
       </section>
 
       <main class="editor-wrap">
@@ -108,13 +127,15 @@ app.innerHTML = `
     <footer class="footer-bar">
       <div class="footer-meta">
         <span id="stats">${formatStats(0, 0)}</span>
+        <span id="selection-stats" class="footer-selection is-hidden"></span>
+        <button id="btn-undo-clear" class="ui-btn ui-btn-ghost footer-undo-btn is-hidden" type="button">${t('actions.undoClear')}</button>
+        <span id="footer-status" class="footer-status is-hidden" role="status" aria-live="polite"></span>
       </div>
       <div class="ui-inline">
-        <button id="btn-to-cyr" class="ui-btn" type="button" data-tooltip="${t('actions.toCyrillicTitle')}">${t('actions.toCyrillic')}</button>
-        <button id="btn-to-lat" class="ui-btn" type="button" data-tooltip="${t('actions.toLatinTitle')}">${t('actions.toLatin')}</button>
-        <button id="btn-clear" class="ui-btn" type="button" data-tooltip="${t('actions.clearTitle')}">${t('actions.clear')}</button>
-        <button id="btn-copy" class="ui-btn" type="button" data-tooltip="${t('actions.copyTitle')}" data-tooltip-kbd="Ctrl+Shift+C">${t('actions.copy')}</button>
-        <button id="btn-copy-hide" class="ui-btn ui-btn-primary" type="button" data-tooltip="${t('actions.copyHideTitle')}" data-tooltip-kbd="Ctrl+Enter">${t('actions.copyHide')}</button>
+        <button id="btn-to-cyr" class="ui-btn" type="button">${t('actions.toCyrillic')}</button>
+        <button id="btn-to-lat" class="ui-btn" type="button">${t('actions.toLatin')}</button>
+        <button id="btn-clear" class="ui-btn" type="button">${t('actions.clear')}</button>
+        <button id="btn-copy" class="ui-btn ui-btn-primary" type="button">${t('actions.copy')}</button>
       </div>
     </footer>
   </div>
@@ -122,13 +143,15 @@ app.innerHTML = `
 
 const brandName = requireEl('#brand-name', HTMLSpanElement);
 const brandSub = requireEl('#brand-sub', HTMLSpanElement);
-const hotkeyBadge = requireEl('#hotkey-badge', HTMLSpanElement);
+const hotkeyBadge = requireEl('#hotkey-badge', HTMLButtonElement);
 const langWrap = requireEl('#lang-wrap', HTMLDivElement);
 const btnLang = requireEl('#btn-lang', HTMLButtonElement);
 const langMenuEl = requireEl('#lang-menu', HTMLDivElement);
-const editor = requireEl('#editor', HTMLTextAreaElement);
-const statsEl = requireEl('#stats', HTMLSpanElement);
-const btnLive = requireEl('#btn-live', HTMLButtonElement);
+const btnTheme = requireEl('#btn-theme', HTMLButtonElement);
+const cheatsheet = requireEl('#cheatsheet', HTMLDivElement);
+const modeSwitch = requireEl('#mode-switch', HTMLDivElement);
+const btnModeRu = requireEl('#btn-mode-ru', HTMLButtonElement);
+const btnModeLatin = requireEl('#btn-mode-latin', HTMLButtonElement);
 const btnHints = requireEl('#btn-hints', HTMLButtonElement);
 const btnVk = requireEl('#btn-vk', HTMLButtonElement);
 const btnPin = requireEl('#btn-pin', HTMLButtonElement);
@@ -139,99 +162,87 @@ const titlebar = requireEl('#titlebar', HTMLElement);
 const panelHints = requireEl('#panel-hints', HTMLElement);
 const panelVk = requireEl('#panel-vk', HTMLElement);
 const vkContainer = requireEl('#vk-container', HTMLDivElement);
-const btnToCyr = requireEl('#btn-to-cyr', HTMLButtonElement);
-const btnToLat = requireEl('#btn-to-lat', HTMLButtonElement);
-const btnClear = requireEl('#btn-clear', HTMLButtonElement);
-const btnCopy = requireEl('#btn-copy', HTMLButtonElement);
-const btnCopyHide = requireEl('#btn-copy-hide', HTMLButtonElement);
-const tooltips = initTooltips();
 
-function countWords(text: string): number {
-  let words = 0;
-  let inWord = false;
-  for (let i = 0; i < text.length; i += 1) {
-    const code = text.charCodeAt(i);
-    const isWhitespace =
-      code === 32 ||
-      code === 9 ||
-      code === 10 ||
-      code === 11 ||
-      code === 12 ||
-      code === 13 ||
-      code === 160;
-    if (isWhitespace) {
-      inWord = false;
-    } else if (!inWord) {
-      inWord = true;
-      words += 1;
-    }
-  }
-  return words;
-}
+const editorCtrl = createEditorController({
+  elements: {
+    editor: requireEl('#editor', HTMLTextAreaElement),
+    statsEl: requireEl('#stats', HTMLSpanElement),
+    selectionStatsEl: requireEl('#selection-stats', HTMLSpanElement),
+    footerStatus: requireEl('#footer-status', HTMLSpanElement),
+    btnUndoClear: requireEl('#btn-undo-clear', HTMLButtonElement),
+    btnToCyr: requireEl('#btn-to-cyr', HTMLButtonElement),
+    btnToLat: requireEl('#btn-to-lat', HTMLButtonElement),
+    btnClear: requireEl('#btn-clear', HTMLButtonElement),
+    btnCopy: requireEl('#btn-copy', HTMLButtonElement),
+  },
+  isLiveEnabled: () => prefs.liveEnabled,
+  getLocale: () => prefs.locale,
+  onHideWindow: hideMainWindow,
+});
 
-function updateStats(): void {
-  const text = editor.value;
-  statsEl.textContent = formatStats(text.length, countWords(text));
-}
-
-function commitEditorValue(nextValue: string, cursorPos?: number): void {
-  editor.value = nextValue;
-  if (cursorPos !== undefined) {
-    editor.setSelectionRange(cursorPos, cursorPos);
-  }
-  prevValue = nextValue;
-  updateStats();
-  editor.focus();
-}
+const shortcutsModal = initShortcutsModal(app, hotkeyBadge, () => {
+  hotkeyBadge.focus();
+});
 
 const virtualKeyboard = createVirtualKeyboard(vkContainer, {
-  onInsert(snippet: string): void {
-    const start = editor.selectionStart;
-    const end = editor.selectionEnd;
-    const next = editor.value.slice(0, start) + snippet + editor.value.slice(end);
-    commitEditorValue(next, start + snippet.length);
+  onInsert: (snippet) => {
+    editorCtrl.insertSnippet(snippet);
   },
-  onBackspace(): void {
-    const start = editor.selectionStart;
-    const end = editor.selectionEnd;
-    if (start !== end) {
-      commitEditorValue(editor.value.slice(0, start) + editor.value.slice(end), start);
-    } else if (start > 0) {
-      commitEditorValue(editor.value.slice(0, start - 1) + editor.value.slice(start), start - 1);
-    } else {
-      editor.focus();
-    }
+  onBackspace: () => {
+    editorCtrl.backspace();
   },
 });
 
+function renderMappingHints(): void {
+  cheatsheet.innerHTML = MAPPING_HINTS.map(
+    (h) =>
+      `<button class="ui-chip ui-chip-btn" type="button" data-insert="${h.cyr}" aria-label="${t('toolbar.insertHintAria', { char: h.cyr })}"><span class="hint-lat">${h.lat}</span><span class="hint-cyr">${h.cyr}</span></button>`,
+  ).join('');
+}
+
+function syncThemeBtn(): void {
+  const isLight = prefs.theme === 'light';
+  btnTheme.innerHTML = isLight ? MOON_ICON_SVG : SUN_ICON_SVG;
+  btnTheme.setAttribute('aria-pressed', String(isLight));
+  btnTheme.setAttribute('aria-label', isLight ? t('window.themeDarkAria') : t('window.themeLightAria'));
+}
+
+function syncHotkeyBadge(active: boolean): void {
+  hotkeyActive = active;
+  hotkeyBadge.classList.toggle('is-warn', !active);
+  hotkeyBadge.setAttribute('aria-label', t('app.hotkeyAria'));
+  shortcutsModal.sync(active);
+}
+
 function syncUi(): void {
-  btnLive.textContent = prefs.liveEnabled ? t('toolbar.liveOn') : t('toolbar.liveOff');
-  btnLive.classList.toggle('is-active', prefs.liveEnabled);
+  btnModeRu.classList.toggle('is-active', prefs.liveEnabled);
+  btnModeRu.setAttribute('aria-pressed', String(prefs.liveEnabled));
+  btnModeLatin.classList.toggle('is-active', !prefs.liveEnabled);
+  btnModeLatin.setAttribute('aria-pressed', String(!prefs.liveEnabled));
   btnHints.classList.toggle('is-active', prefs.showHints);
   btnVk.classList.toggle('is-active', prefs.showKeyboard);
   btnPin.classList.toggle('is-active', prefs.alwaysOnTop);
   btnPin.setAttribute('aria-pressed', String(prefs.alwaysOnTop));
   panelHints.classList.toggle('is-hidden', !prefs.showHints);
   panelVk.classList.toggle('is-hidden', !prefs.showKeyboard);
+  editorCtrl.syncMode();
+  syncThemeBtn();
+}
+
+function syncTrayLocale(): void {
+  void setTrayLocale({
+    tooltip: t('tray.tooltip'),
+    toggleLabel: t('tray.toggle'),
+    quitLabel: t('tray.quit'),
+    windowTitle: t('app.documentTitle'),
+  });
 }
 
 function syncMaximizeBtn(maximized: boolean): void {
   currentMaximized = maximized;
-  btnMax.textContent = maximized ? '❐' : '□';
-  btnMax.dataset['tooltip'] = maximized ? t('window.restoreTitle') : t('window.maximizeTitle');
+  btnMax.innerHTML = maximized ? RESTORE_ICON_SVG : MAXIMIZE_ICON_SVG;
+  btnMax.dataset['state'] = maximized ? 'maximized' : 'restored';
   btnMax.setAttribute('aria-label', maximized ? t('window.restoreAria') : t('window.maximizeAria'));
-  tooltips.refresh();
-}
-
-const copyFeedbackTimers = new WeakMap<HTMLButtonElement, ReturnType<typeof setTimeout>>();
-
-function clearCopyFeedback(btn: HTMLButtonElement): void {
-  const existingTimer = copyFeedbackTimers.get(btn);
-  if (existingTimer !== undefined) {
-    clearTimeout(existingTimer);
-    copyFeedbackTimers.delete(btn);
-  }
-  btn.classList.remove('is-copied');
 }
 
 const langMenu = initLanguageMenu(langWrap, btnLang, langMenuEl, prefs.locale, (nextLocale) => {
@@ -250,109 +261,74 @@ function applyTranslations(): void {
   brandName.textContent = t('app.name');
   brandSub.textContent = `· ${t('app.subtitle')}`;
   hotkeyBadge.textContent = t('app.hotkeyBadge');
-  hotkeyBadge.dataset['tooltip'] = t('app.hotkeyTitle');
+  syncHotkeyBadge(hotkeyActive);
 
-  btnPin.dataset['tooltip'] = t('window.pinTitle');
   btnPin.setAttribute('aria-label', t('window.pinAria'));
-  btnMin.dataset['tooltip'] = t('window.minimizeTitle');
   btnMin.setAttribute('aria-label', t('window.minimizeAria'));
-  btnClose.dataset['tooltip'] = t('window.closeTitle');
   btnClose.setAttribute('aria-label', t('window.closeAria'));
 
-  btnLive.dataset['tooltip'] = t('toolbar.liveTitle');
+  modeSwitch.setAttribute('aria-label', t('toolbar.modeAria'));
+  btnModeRu.textContent = t('toolbar.modeRussian');
+  btnModeLatin.textContent = t('toolbar.modeLatin');
   btnHints.textContent = t('toolbar.mapLabel');
-  btnHints.dataset['tooltip'] = t('toolbar.mapTitle');
   btnVk.textContent = t('toolbar.keysLabel');
-  btnVk.dataset['tooltip'] = t('toolbar.keysTitle');
 
   panelHints.setAttribute('aria-label', t('toolbar.mapAria'));
   panelVk.setAttribute('aria-label', t('toolbar.keysAria'));
-  editor.placeholder = t('editor.placeholder');
-
-  btnToCyr.textContent = t('actions.toCyrillic');
-  btnToCyr.dataset['tooltip'] = t('actions.toCyrillicTitle');
-  btnToLat.textContent = t('actions.toLatin');
-  btnToLat.dataset['tooltip'] = t('actions.toLatinTitle');
-  btnClear.textContent = t('actions.clear');
-  btnClear.dataset['tooltip'] = t('actions.clearTitle');
-
-  clearCopyFeedback(btnCopy);
-  clearCopyFeedback(btnCopyHide);
-  btnCopy.textContent = t('actions.copy');
-  btnCopy.dataset['tooltip'] = t('actions.copyTitle');
-  btnCopyHide.textContent = t('actions.copyHide');
-  btnCopyHide.dataset['tooltip'] = t('actions.copyHideTitle');
 
   if (prefs.showKeyboard) {
     virtualKeyboard.render();
   }
+  renderMappingHints();
   langMenu.syncLocale(prefs.locale);
   syncUi();
   syncMaximizeBtn(currentMaximized);
-  updateStats();
+  editorCtrl.syncLocale();
+  syncTrayLocale();
 }
 
-async function copyText(hideAfter: boolean): Promise<void> {
-  const content = editor.value;
-  if (!content) {
-    if (hideAfter) {
-      await hideMainWindow();
-    }
-    return;
+function setLiveMode(enabled: boolean): void {
+  if (prefs.liveEnabled !== enabled) {
+    prefs.liveEnabled = enabled;
+    savePrefs(prefs);
+    syncUi();
   }
-
-  try {
-    await copyTextToClipboard(content);
-  } catch (err) {
-    logError('editor', 'Failed to copy text to clipboard', err);
-    return;
-  }
-
-  const targetBtn = hideAfter ? btnCopyHide : btnCopy;
-  clearCopyFeedback(targetBtn);
-
-  targetBtn.classList.add('is-copied');
-  targetBtn.textContent = t('actions.copied');
-  const timerId = setTimeout(() => {
-    copyFeedbackTimers.delete(targetBtn);
-    targetBtn.classList.remove('is-copied');
-    targetBtn.textContent = hideAfter ? t('actions.copyHide') : t('actions.copy');
-  }, 900);
-  copyFeedbackTimers.set(targetBtn, timerId);
-
-  if (hideAfter) {
-    await hideMainWindow();
-  }
+  editorCtrl.focus();
 }
 
-editor.addEventListener('input', (e) => {
-  const inputEvent = e as InputEvent;
-  if (!prefs.liveEnabled || inputEvent.isComposing) {
-    prevValue = editor.value;
-    updateStats();
-    return;
-  }
-
-  const result = applyLiveTranslit(prevValue, editor.value, editor.selectionStart);
-  if (result.value !== editor.value) {
-    editor.value = result.value;
-    editor.setSelectionRange(result.cursor, result.cursor);
-  }
-  prevValue = editor.value;
-  updateStats();
-});
-
-btnLive.addEventListener('click', () => {
-  prefs.liveEnabled = !prefs.liveEnabled;
+btnTheme.addEventListener('click', () => {
+  prefs.theme = prefs.theme === 'light' ? 'dark' : 'light';
+  applyThemeAttribute();
   savePrefs(prefs);
   syncUi();
-  editor.focus();
+});
+
+btnModeRu.addEventListener('click', () => {
+  setLiveMode(true);
+});
+
+btnModeLatin.addEventListener('click', () => {
+  setLiveMode(false);
 });
 
 btnHints.addEventListener('click', () => {
   prefs.showHints = !prefs.showHints;
   savePrefs(prefs);
   syncUi();
+});
+
+cheatsheet.addEventListener('mousedown', (e) => {
+  if (e.target instanceof Element && e.target.closest('.ui-chip-btn')) {
+    e.preventDefault();
+  }
+});
+
+cheatsheet.addEventListener('click', (e) => {
+  const chip = e.target instanceof Element ? e.target.closest<HTMLButtonElement>('.ui-chip-btn') : null;
+  const snippet = chip?.dataset['insert'];
+  if (snippet) {
+    editorCtrl.insertSnippet(snippet);
+  }
 });
 
 btnVk.addEventListener('click', () => {
@@ -369,18 +345,6 @@ btnPin.addEventListener('click', () => {
   savePrefs(prefs);
   syncUi();
   void setAlwaysOnTop(prefs.alwaysOnTop);
-});
-
-btnToCyr.addEventListener('click', () => {
-  commitEditorValue(latinToCyrillic(editor.value));
-});
-
-btnToLat.addEventListener('click', () => {
-  commitEditorValue(cyrillicToLatin(editor.value));
-});
-
-btnClear.addEventListener('click', () => {
-  commitEditorValue('');
 });
 
 btnMin.addEventListener('click', () => {
@@ -403,40 +367,56 @@ btnClose.addEventListener('click', () => {
   void hideMainWindow();
 });
 
-btnCopy.addEventListener('click', () => void copyText(false));
-btnCopyHide.addEventListener('click', () => void copyText(true));
+hotkeyBadge.addEventListener('click', () => {
+  langMenu.close();
+  shortcutsModal.toggle();
+});
 
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'F2') {
+  const mod = (e.ctrlKey || e.metaKey) && !e.altKey;
+  const lowerKey = e.key.toLowerCase();
+  if (e.key === 'F1') {
     e.preventDefault();
-    btnLive.click();
+    langMenu.close();
+    shortcutsModal.toggle();
+  } else if (e.key === 'F2') {
+    e.preventDefault();
+    setLiveMode(!prefs.liveEnabled);
   } else if (e.key === 'Escape') {
     e.preventDefault();
+    if (shortcutsModal.isOpen()) {
+      shortcutsModal.close({ restoreFocus: true });
+      return;
+    }
     if (langMenu.isOpen()) {
-      langMenu.close();
+      langMenu.close({ restoreFocus: true });
       return;
     }
     void hideMainWindow();
-  } else if (e.ctrlKey && e.key === 'Enter') {
+  } else if (mod && e.key === 'Enter') {
     e.preventDefault();
-    void copyText(true);
-  } else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'c') {
+    void editorCtrl.copy(true);
+  } else if (mod && !e.shiftKey && lowerKey === 'z') {
     e.preventDefault();
-    void copyText(false);
+    editorCtrl.undo();
+  } else if (mod && ((e.shiftKey && lowerKey === 'z') || (!e.shiftKey && lowerKey === 'y'))) {
+    e.preventDefault();
+    editorCtrl.redo();
   }
 });
 
 onWindowFocusRequest(() => {
-  editor.focus();
-  editor.setSelectionRange(editor.value.length, editor.value.length);
+  editorCtrl.focus(true);
 });
 
+renderMappingHints();
 syncUi();
 if (prefs.showKeyboard) {
   virtualKeyboard.render();
 }
-updateStats();
+syncTrayLocale();
 void setAlwaysOnTop(prefs.alwaysOnTop);
 void isMainWindowMaximized().then(syncMaximizeBtn);
-editor.focus();
+void isGlobalShortcutActive().then(syncHotkeyBadge);
+editorCtrl.focus();
 logInfo('main', 'Stroka frontend ready');

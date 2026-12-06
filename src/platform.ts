@@ -78,6 +78,17 @@ export async function setAlwaysOnTop(enabled: boolean): Promise<void> {
   );
 }
 
+export interface TrayLocalePayload {
+  tooltip: string;
+  toggleLabel: string;
+  quitLabel: string;
+  windowTitle: string;
+}
+
+export async function setTrayLocale(payload: TrayLocalePayload): Promise<void> {
+  await invokeTauri('set_tray_locale', () => invoke('set_tray_locale', { ...payload }));
+}
+
 export async function beginWindowDrag(): Promise<void> {
   await invokeTauri('begin_window_drag', () => invoke('begin_window_drag'));
 }
@@ -92,6 +103,17 @@ export async function endWindowDrag(): Promise<void> {
 
 export async function readUserTheme(): Promise<string | null> {
   return callTauri('read_user_theme', () => invoke<string | null>('read_user_theme'), null);
+}
+
+export async function isGlobalShortcutActive(): Promise<boolean> {
+  return callTauri(
+    'is_global_shortcut_active',
+    async () => {
+      const result = await invoke<boolean | null>('is_global_shortcut_active');
+      return result ?? true;
+    },
+    true,
+  );
 }
 
 export function onThemeChange(handler: () => void): void {

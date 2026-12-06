@@ -4,35 +4,44 @@
     "subtitle": "Строка",
     "documentTitle": "Stroka · Строка",
     "hotkeyBadge": "Ctrl+Alt+T",
-    "hotkeyTitle": "Bárhonnan megnyitható vagy elrejthető"
+    "hotkeyAria": "Gyorsbillentyűk",
+    "hotkeyUnavailable": "A Ctrl+Alt+T gyorsbillentyűt egy másik alkalmazás foglalja"
   },
   "window": {
-    "pinTitle": "Stroka tartása más ablakok felett",
     "pinAria": "Mindig felül",
-    "minimizeTitle": "Ablak kicsinyítése",
+    "themeLightAria": "Világos téma",
+    "themeDarkAria": "Sötét téma",
     "minimizeAria": "Kicsinyítés",
-    "maximizeTitle": "Teljes képernyő",
     "maximizeAria": "Ablak nagyítása",
-    "restoreTitle": "Normál méret visszaállítása",
     "restoreAria": "Ablak visszaállítása",
-    "closeTitle": "Stroka elrejtése a tálcára",
     "closeAria": "Ablak elrejtése",
-    "languageTitle": "Nyelv váltása",
     "languageAria": "Felület nyelve"
   },
+  "tray": {
+    "tooltip": "Stroka · Строка (Ctrl+Alt+T)",
+    "toggle": "Stroka megjelenítése / elrejtése (Ctrl+Alt+T)",
+    "quit": "Kilépés"
+  },
+  "shortcuts": {
+    "title": "Gyorsbillentyűk",
+    "closeAria": "Gyorsbillentyűk bezárása",
+    "globalToggle": "Előhívás / elrejtés bárhonnan",
+    "switchMode": "Orosz / Latin módváltás",
+    "copyHide": "Másolás és ablak elrejtése",
+    "hideWindow": "Ablak elrejtése"
+  },
   "toolbar": {
-    "liveOn": "Auto orosz: BE",
-    "liveOff": "Auto orosz: KI",
-    "liveTitle": "Váltás az orosz gépelés és a normál betűk között",
+    "modeAria": "Gépelési mód",
+    "modeRussian": "Orosz",
+    "modeLatin": "Latin",
     "mapLabel": "Útmutató",
-    "mapTitle": "Nézd meg, melyik billentyű melyik orosz betűt írja",
     "mapAria": "Betű útmutató",
+    "insertHintAria": "{{char}} beszúrása",
     "keysLabel": "Billentyűzet",
-    "keysTitle": "Kattintható orosz billentyűk megnyitása",
     "keysAria": "Képernyő-billentyűzet"
   },
   "editor": {
-    "placeholder": "Írj oroszul normál latin betűkkel (próbáld: privet vagy spasibo). A Ctrl+Enter másolja a szöveget és elrejti a Strokát, az Esc pedig bezárja."
+    "placeholder": "Írj oroszul latin betűkkel (pl. privet, spasibo)…"
   },
   "keyboard": {
     "shift": "Shift",
@@ -46,19 +55,16 @@
     "words": {
       "other": "{{count}} szó"
     },
-    "stats": "{{charsPart}} · {{wordsPart}}"
+    "stats": "{{charsPart}} · {{wordsPart}}",
+    "selected": "· {{count}} kijelölve"
   },
   "actions": {
     "toCyrillic": "Oroszra",
-    "toCyrillicTitle": "Már begépelt szöveg átalakítása oroszra",
     "toLatin": "Latinra",
-    "toLatinTitle": "Orosz szöveg visszaalakítása latin betűkre",
     "clear": "Törlés",
-    "clearTitle": "Minden szöveg törlése",
+    "undoClear": "Visszaállítás",
     "copy": "Másolás",
-    "copyTitle": "Szöveg másolása vágólapra",
-    "copyHide": "Másolás & Elrejtés",
-    "copyHideTitle": "Szöveg másolása és Stroka elrejtése",
-    "copied": "Kimásolva!"
+    "copied": "Kimásolva!",
+    "copyError": "Vágólap sikertelen"
   }
 }
