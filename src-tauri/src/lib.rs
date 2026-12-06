@@ -36,26 +36,36 @@ fn set_tray_locale(
     quit_label: String,
     window_title: String,
 ) {
-    if let Ok(guard) = state.0.lock() {
-        if let Some(controls) = guard.as_ref() {
-            if let Err(err) = controls.tray.set_tooltip(Some(&tooltip)) {
-                logger::warn("tray", &format!("Failed to update tray tooltip: {err}"));
-            }
-            if let Err(err) = controls.toggle_item.set_text(&toggle_label) {
+    match state.0.lock() {
+        Ok(guard) => {
+            if let Some(controls) = guard.as_ref() {
+                if let Err(err) = controls.tray.set_tooltip(Some(&tooltip)) {
+                    logger::warn("tray", &format!("Failed to update tray tooltip: {err}"));
+                }
+                if let Err(err) = controls.toggle_item.set_text(&toggle_label) {
+                    logger::warn(
+                        "tray",
+                        &format!("Failed to update toggle menu label: {err}"),
+                    );
+                }
+                if let Err(err) = controls.quit_item.set_text(&quit_label) {
+                    logger::warn("tray", &format!("Failed to update quit menu label: {err}"));
+                }
+            } else {
                 logger::warn(
                     "tray",
-                    &format!("Failed to update toggle menu label: {err}"),
+                    "set_tray_locale called before tray initialization completed",
                 );
             }
-            if let Err(err) = controls.quit_item.set_text(&quit_label) {
-                logger::warn("tray", &format!("Failed to update quit menu label: {err}"));
-            }
         }
+        Err(err) => logger::error("tray", &format!("TrayMenuState lock poisoned: {err}")),
     }
     if let Some(win) = app.get_webview_window("main") {
         if let Err(err) = win.set_title(&window_title) {
             logger::warn("window", &format!("Failed to update window title: {err}"));
         }
+    } else {
+        logger::warn("window", "set_tray_locale: 'main' window not found");
     }
 }
 
@@ -124,12 +134,15 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         logger::warn("tray", "Default window icon missing for tray setup");
     }
     let tray = tray_builder.build(app)?;
-    if let Ok(mut guard) = app.state::<TrayMenuState>().0.lock() {
-        *guard = Some(TrayControls {
-            tray,
-            toggle_item,
-            quit_item,
-        });
+    match app.state::<TrayMenuState>().0.lock() {
+        Ok(mut guard) => {
+            *guard = Some(TrayControls {
+                tray,
+                toggle_item,
+                quit_item,
+            });
+        }
+        Err(err) => logger::error("tray", &format!("TrayMenuState init lock poisoned: {err}")),
     }
 
     match app.global_shortcut().register("Ctrl+Alt+T") {

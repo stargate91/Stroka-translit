@@ -100,30 +100,59 @@ fn rotated_path(dir: &Path, index: usize) -> PathBuf {
 }
 
 fn rotate_if_needed(dir: &Path, active_path: &Path, max_bytes: u64, max_backups: usize) {
-    let Ok(meta) = fs::metadata(active_path) else {
-        return;
+    let meta = match fs::metadata(active_path) {
+        Ok(meta) => meta,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return,
+        Err(err) => {
+            eprintln!("Failed to stat active log {}: {err}", active_path.display());
+            return;
+        }
     };
     if meta.len() < max_bytes {
         return;
     }
 
     if max_backups == 0 {
-        let _ = fs::remove_file(active_path);
+        if let Err(err) = fs::remove_file(active_path) {
+            if err.kind() != std::io::ErrorKind::NotFound {
+                eprintln!(
+                    "Failed to remove oversized log {}: {err}",
+                    active_path.display()
+                );
+            }
+        }
         return;
     }
 
     let oldest = rotated_path(dir, max_backups);
-    let _ = fs::remove_file(oldest);
+    if let Err(err) = fs::remove_file(&oldest) {
+        if err.kind() != std::io::ErrorKind::NotFound {
+            eprintln!("Failed to remove oldest backup {}: {err}", oldest.display());
+        }
+    }
 
     for idx in (1..max_backups).rev() {
         let src = rotated_path(dir, idx);
         let dst = rotated_path(dir, idx + 1);
         if src.exists() {
-            let _ = fs::rename(src, dst);
+            if let Err(err) = fs::rename(&src, &dst) {
+                eprintln!(
+                    "Failed to shift rotated log {} -> {}: {err}",
+                    src.display(),
+                    dst.display()
+                );
+            }
         }
     }
 
-    let _ = fs::rename(active_path, rotated_path(dir, 1));
+    let first_backup = rotated_path(dir, 1);
+    if let Err(err) = fs::rename(active_path, &first_backup) {
+        eprintln!(
+            "Failed to rotate active log {} -> {}: {err}",
+            active_path.display(),
+            first_backup.display()
+        );
+    }
 }
 
 fn write_line_to_sink(sink: &FileSink, line: &str) -> std::io::Result<()> {
@@ -169,9 +198,14 @@ pub fn write(level: Level, source: &str, message: &str) {
     }
 
     if let Some(lock) = LOGGER.get() {
-        if let Ok(sink) = lock.lock() {
-            if let Err(err) = write_line_to_sink(&sink, &line) {
-                eprintln!("Failed to write Stroka log file: {err}");
+        match lock.lock() {
+            Ok(sink) => {
+                if let Err(err) = write_line_to_sink(&sink, &line) {
+                    eprintln!("Failed to write Stroka log file: {err}");
+                }
+            }
+            Err(err) => {
+                eprintln!("Stroka log mutex poisoned: {err}");
             }
         }
     }

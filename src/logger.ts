@@ -21,11 +21,26 @@ export function formatError(err: unknown): string {
   if (typeof err === 'string') {
     return err;
   }
-  try {
-    return JSON.stringify(err);
-  } catch {
-    return String(err);
+  if (typeof err === 'object' && err !== null) {
+    const nameVal = Reflect.get(err, 'name') as unknown;
+    const msgVal = Reflect.get(err, 'message') as unknown;
+    const codeVal = Reflect.get(err, 'code') as unknown;
+    if (typeof msgVal === 'string' && msgVal.length > 0) {
+      const namePart = typeof nameVal === 'string' && nameVal.length > 0 ? nameVal : 'Error';
+      const codePart =
+        typeof codeVal === 'string' || typeof codeVal === 'number' ? ` [${String(codeVal)}]` : '';
+      return `${namePart}${codePart}: ${msgVal}`;
+    }
+    try {
+      const serialized = JSON.stringify(err);
+      if (serialized && serialized !== '{}') {
+        return serialized;
+      }
+    } catch {
+      // Fall through to String(err) below when serialization hits circular/unserializable values.
+    }
   }
+  return String(err);
 }
 
 function forwardToBackend(level: LogLevel, source: string, message: string): void {

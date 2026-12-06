@@ -127,8 +127,12 @@ fn is_window_unminimized_and_visible<R: Runtime>(win: &WebviewWindow<R>) -> bool
 }
 
 fn monitor_rects<R: Runtime>(win: &WebviewWindow<R>) -> Vec<ScreenRect> {
-    let Ok(monitors) = win.available_monitors() else {
-        return Vec::new();
+    let monitors = match win.available_monitors() {
+        Ok(monitors) => monitors,
+        Err(err) => {
+            logger::warn("window", &format!("available_monitors failed: {err}"));
+            return Vec::new();
+        }
     };
     monitors
         .into_iter()
@@ -274,6 +278,7 @@ pub(crate) fn attach_window_handlers<R: Runtime>(win: &WebviewWindow<R>) {
         WindowEvent::CloseRequested { api, .. } => {
             api.prevent_close();
             log_err("hide on close request", win_clone.hide());
+            logger::debug("window", "Main window hidden on close request");
         }
         WindowEvent::Focused(false) => {
             let state = win_clone.state::<AlwaysOnTopState>();
@@ -389,12 +394,16 @@ pub fn step_window_drag<R: Runtime>(window: WebviewWindow<R>, drag: tauri::State
             let dy = (cursor.y - orig.cursor_y).round() as i32;
             let next_x = orig.win_x + dx;
             let next_y = orig.win_y + dy;
-            let (w, h) = window.outer_size().map_or((600, 450), |sz| {
-                (
+            let (w, h) = match window.outer_size() {
+                Ok(sz) => (
                     i32::try_from(sz.width).unwrap_or(600),
                     i32::try_from(sz.height).unwrap_or(450),
-                )
-            });
+                ),
+                Err(err) => {
+                    logger::warn("drag", &format!("outer_size failed on drag step: {err}"));
+                    (600, 450)
+                }
+            };
             if is_rect_on_any_monitor(
                 &window,
                 ScreenRect {

@@ -254,6 +254,7 @@ const langMenu = initLanguageMenu(langWrap, btnLang, langMenuEl, prefs.locale, (
   document.documentElement.lang = nextLocale;
   savePrefs(prefs);
   applyTranslations();
+  logInfo('prefs', `Locale switched to ${nextLocale}`);
 });
 
 function applyTranslations(): void {
@@ -292,6 +293,7 @@ function setLiveMode(enabled: boolean): void {
     prefs.liveEnabled = enabled;
     savePrefs(prefs);
     syncUi();
+    logInfo('prefs', `Typing mode set to ${enabled ? 'russian' : 'latin'}`);
   }
   editorCtrl.focus();
 }
@@ -301,6 +303,7 @@ btnTheme.addEventListener('click', () => {
   applyThemeAttribute();
   savePrefs(prefs);
   syncUi();
+  logInfo('prefs', `Theme switched to ${prefs.theme}`);
 });
 
 btnModeRu.addEventListener('click', () => {

@@ -8,9 +8,19 @@ describe('logger helpers', () => {
     expect(formatted).toContain('TypeError: clipboard denied');
   });
 
-  it('formats plain strings and structured objects cleanly', () => {
+  it('formats plain strings, Error-like non-enumerable objects, circular values, and structured objects', () => {
     expect(formatError('plain failure')).toBe('plain failure');
     expect(formatError({ code: 42, ok: false })).toBe('{"code":42,"ok":false}');
+
+    const nonEnumerableError = {};
+    Object.defineProperty(nonEnumerableError, 'name', { value: 'NotAllowedError' });
+    Object.defineProperty(nonEnumerableError, 'message', { value: 'Clipboard denied' });
+    Object.defineProperty(nonEnumerableError, 'code', { value: 12 });
+    expect(formatError(nonEnumerableError)).toBe('NotAllowedError [12]: Clipboard denied');
+
+    const circular: Record<string, unknown> = {};
+    circular['self'] = circular;
+    expect(formatError(circular)).toBe('[object Object]');
   });
 });
 

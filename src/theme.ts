@@ -1,4 +1,4 @@
-import { logInfo } from './logger';
+import { logInfo, logWarn } from './logger';
 import { onThemeChange, readUserTheme } from './platform';
 
 const STYLE_ELEMENT_ID = 'stroka-user-theme';
@@ -29,10 +29,16 @@ export function initThemeSync(): void {
     if (nextCss === lastAppliedCss) {
       return;
     }
+    const hadAppliedCss = Boolean(lastAppliedCss);
     lastAppliedCss = nextCss;
     styleEl.textContent = nextCss;
+    if (raw !== null && nextCss !== raw.trim()) {
+      logWarn('theme', 'Sanitized disallowed @import or url() directives from user theme override');
+    }
     if (nextCss) {
       logInfo('theme', 'Applied external Stroka user theme override');
+    } else if (raw === null && hadAppliedCss) {
+      logInfo('theme', 'Removed external user theme override; reverted to built-in theme');
     } else if (raw !== null) {
       logInfo('theme', 'Cleared empty user theme override');
     }

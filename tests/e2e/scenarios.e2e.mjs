@@ -614,6 +614,9 @@ async function run() {
         });
         await page.waitForTimeout(60);
         assert.equal(await page.locator('.app-shell').evaluate((el) => getComputedStyle(el).backgroundColor), 'rgb(12, 12, 14)');
+        const themeLogs = await page.evaluate(() => window.__STROKA_E2E__.logs.filter((l) => l.source === 'theme'));
+        assert.ok(themeLogs.some((l) => l.level === 'warn' && l.message.includes('Sanitized')));
+        assert.ok(themeLogs.some((l) => l.level === 'info' && l.message.includes('Removed external')));
       },
       { themeCss: ':root { --bg-app: rgb(17, 17, 27); }' },
     );

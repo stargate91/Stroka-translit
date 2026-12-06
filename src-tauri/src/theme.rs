@@ -27,11 +27,14 @@ fn candidate_theme_paths<R: Runtime>(app: &AppHandle<R>) -> Vec<PathBuf> {
             paths.push(candidate);
         }
     }
-    if let Ok(app_cfg) = app.path().app_config_dir() {
-        let candidate = app_cfg.join("theme.css");
-        if !paths.contains(&candidate) {
-            paths.push(candidate);
+    match app.path().app_config_dir() {
+        Ok(app_cfg) => {
+            let candidate = app_cfg.join("theme.css");
+            if !paths.contains(&candidate) {
+                paths.push(candidate);
+            }
         }
+        Err(err) => logger::warn("theme", &format!("Could not resolve app_config_dir: {err}")),
     }
     paths
 }
@@ -39,8 +42,16 @@ fn candidate_theme_paths<R: Runtime>(app: &AppHandle<R>) -> Vec<PathBuf> {
 #[tauri::command]
 pub fn read_user_theme<R: Runtime>(app: AppHandle<R>) -> Option<String> {
     for path in candidate_theme_paths(&app) {
-        let Ok(meta) = fs::metadata(&path) else {
-            continue;
+        let meta = match fs::metadata(&path) {
+            Ok(meta) => meta,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(err) => {
+                logger::warn(
+                    "theme",
+                    &format!("Could not stat user theme {}: {err}", path.display()),
+                );
+                continue;
+            }
         };
         if !meta.is_file() {
             continue;
