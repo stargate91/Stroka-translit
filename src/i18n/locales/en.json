@@ -1,0 +1,52 @@
+{
+  "app": {
+    "name": "Stroka",
+    "subtitle": "Строка",
+    "documentTitle": "Stroka · Строка",
+    "hotkeyBadge": "Ctrl+Alt+T",
+    "hotkeyTitle": "Press Ctrl+Alt+T anytime to open or hide Stroka"
+  },
+  "window": {
+    "pinTitle": "Keep Stroka above other windows",
+    "pinAria": "Always on top",
+    "minimizeTitle": "Minimize window",
+    "minimizeAria": "Minimize",
+    "closeTitle": "Hide Stroka (Esc). It stays ready in the background.",
+    "closeAria": "Hide window"
+  },
+  "toolbar": {
+    "liveOn": "Auto Russian: ON",
+    "liveOff": "Auto Russian: OFF",
+    "liveTitle": "Switch between Russian typing and normal letters (F2)",
+    "mapLabel": "Guide",
+    "mapTitle": "See which keys type each Russian letter",
+    "mapAria": "Letter guide",
+    "keysLabel": "Keyboard",
+    "keysTitle": "Open clickable Russian keys on screen",
+    "keysAria": "On-screen Russian keyboard"
+  },
+  "editor": {
+    "placeholder": "Type Russian using regular English keys (try privet or spasibo). Press Ctrl+Enter to copy and tuck Stroka away, or Esc to hide it."
+  },
+  "keyboard": {
+    "shift": "Shift",
+    "space": "Space",
+    "backspace": "⌫ Back"
+  },
+  "footer": {
+    "stats": "{{chars}} characters · {{words}} words"
+  },
+  "actions": {
+    "toCyrillic": "To Russian",
+    "toCyrillicTitle": "Turn already typed text into Russian",
+    "toLatin": "To English",
+    "toLatinTitle": "Turn Russian text back into English letters",
+    "clear": "Clear",
+    "clearTitle": "Clear all text",
+    "copy": "Copy",
+    "copyTitle": "Copy text (Ctrl+Shift+C)",
+    "copyHide": "Copy & Hide",
+    "copyHideTitle": "Copy text and hide Stroka until next time (Ctrl+Enter)",
+    "copied": "Copied!"
+  }
+}

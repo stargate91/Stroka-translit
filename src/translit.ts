@@ -1,24 +1,3 @@
-export type TranslitPreset = 'standard' | 'phonetic';
-
-export interface PresetInfo {
-  id: TranslitPreset;
-  label: string;
-  description: string;
-}
-
-export const PRESETS: readonly PresetInfo[] = [
-  {
-    id: 'standard',
-    label: 'Translit.ru',
-    description: 'Standard translit.ru / translit.net mapping (w→щ, q→я, x→х, #→ъ, \'→ь)',
-  },
-  {
-    id: 'phonetic',
-    label: 'Phonetic',
-    description: 'English-friendly mapping (w→в, x→кс, shch→щ, zh→ж)',
-  },
-];
-
 interface RulePair {
   from: string;
   to: string;
@@ -91,7 +70,7 @@ const COMMON_COMBOS: readonly RulePair[] = [
   { from: 'ЬЬ', to: 'Ъ' },
 ];
 
-const STANDARD_SINGLE: Readonly<Record<string, string>> = {
+const LATIN_TO_CYR_SINGLE: Readonly<Record<string, string>> = {
   a: 'а', A: 'А',
   b: 'б', B: 'Б',
   v: 'в', V: 'В',
@@ -120,13 +99,6 @@ const STANDARD_SINGLE: Readonly<Record<string, string>> = {
   q: 'я', Q: 'Я',
   "'": 'ь',
   '#': 'ъ',
-};
-
-const PHONETIC_SINGLE: Readonly<Record<string, string>> = {
-  ...STANDARD_SINGLE,
-  w: 'в', W: 'В',
-  q: 'к', Q: 'К',
-  x: 'кс', X: 'КС',
 };
 
 const BATCH_LATIN_TOKENS: readonly RulePair[] = [
@@ -186,15 +158,10 @@ const CYR_TO_LAT: Readonly<Record<string, string>> = {
   я: 'ya', Я: 'Ya',
 };
 
-function getSingleMap(preset: TranslitPreset): Readonly<Record<string, string>> {
-  return preset === 'phonetic' ? PHONETIC_SINGLE : STANDARD_SINGLE;
-}
-
 /**
  * Convert an entire Latin string to Cyrillic using longest-match rules.
  */
-export function latinToCyrillic(input: string, preset: TranslitPreset = 'standard'): string {
-  const singleMap = getSingleMap(preset);
+export function latinToCyrillic(input: string): string {
   let out = '';
   let i = 0;
 
@@ -211,7 +178,7 @@ export function latinToCyrillic(input: string, preset: TranslitPreset = 'standar
     if (matched) continue;
 
     const ch = input.charAt(i);
-    out += singleMap[ch] ?? ch;
+    out += LATIN_TO_CYR_SINGLE[ch] ?? ch;
     i += 1;
   }
   return out;
@@ -242,7 +209,6 @@ export function applyLiveTranslit(
   prevValue: string,
   nextValue: string,
   cursorPos: number,
-  preset: TranslitPreset = 'standard',
 ): LiveTranslitResult {
   const insertedLen = nextValue.length - prevValue.length;
   // Deletion or no net insertion: leave text and cursor untouched
@@ -250,15 +216,14 @@ export function applyLiveTranslit(
     return { value: nextValue, cursor: cursorPos };
   }
 
-  const singleMap = getSingleMap(preset);
   const insertStart = Math.max(0, cursorPos - insertedLen);
   const insertedRaw = nextValue.slice(insertStart, cursorPos);
 
   // If user pasted multiple chars, convert the whole inserted slice via batch longest-match first
   const convertedInsert =
     insertedRaw.length > 1
-      ? latinToCyrillic(insertedRaw, preset)
-      : (singleMap[insertedRaw] ?? insertedRaw);
+      ? latinToCyrillic(insertedRaw)
+      : (LATIN_TO_CYR_SINGLE[insertedRaw] ?? insertedRaw);
 
   const before = nextValue.slice(0, insertStart);
   const after = nextValue.slice(cursorPos);

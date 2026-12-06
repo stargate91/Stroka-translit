@@ -60,7 +60,7 @@ pub fn run() {
             let toggle_item = MenuItem::with_id(
                 app,
                 "toggle",
-                "Show / Hide (Ctrl+Alt+T)",
+                "Show or hide Stroka (Ctrl+Alt+T)",
                 true,
                 None::<&str>,
             )?;
@@ -69,7 +69,7 @@ pub fn run() {
 
             let mut tray_builder = TrayIconBuilder::new()
                 .menu(&menu)
-                .tooltip("Stroka · Строка — Ctrl+Alt+T")
+                .tooltip("Stroka · Строка (Ctrl+Alt+T)")
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "toggle" => toggle_main_window(app),

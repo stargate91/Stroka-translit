@@ -11,18 +11,16 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 
 import strokaLogoSvg from './assets/stroka-logo.svg?raw';
+import { t } from './i18n';
 import { RUSSIAN_KEYBOARD_ROWS } from './keyboard';
 import {
   applyLiveTranslit,
   cyrillicToLatin,
   latinToCyrillic,
   MAPPING_HINTS,
-  PRESETS,
-  type TranslitPreset,
 } from './translit';
 
 interface AppPrefs {
-  preset: TranslitPreset;
   liveEnabled: boolean;
   showKeyboard: boolean;
   showHints: boolean;
@@ -38,7 +36,6 @@ function loadPrefs(): AppPrefs {
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<AppPrefs>;
       return {
-        preset: parsed.preset === 'phonetic' ? 'phonetic' : 'standard',
         liveEnabled: parsed.liveEnabled ?? true,
         showKeyboard: parsed.showKeyboard ?? false,
         showHints: parsed.showHints ?? false,
@@ -49,7 +46,6 @@ function loadPrefs(): AppPrefs {
     // Ignore corrupt localStorage
   }
   return {
-    preset: 'standard',
     liveEnabled: true,
     showKeyboard: false,
     showHints: false,
@@ -74,39 +70,35 @@ if (!app) {
   throw new Error('Missing #app root element');
 }
 
+document.title = t('app.documentTitle');
+
 app.innerHTML = `
   <div class="app-shell">
     <header class="ui-titlebar" data-tauri-drag-region>
       <div class="ui-titlebar-drag" data-tauri-drag-region>
         <span class="brand-badge" aria-hidden="true">${strokaLogoSvg}</span>
-        <span class="brand-title">Stroka <span class="brand-sub">· Строка</span></span>
-        <span class="ui-kbd" title="Global show/hide shortcut">Ctrl+Alt+T</span>
+        <span class="brand-title">${t('app.name')} <span class="brand-sub">· ${t('app.subtitle')}</span></span>
+        <span class="ui-kbd" title="${t('app.hotkeyTitle')}">${t('app.hotkeyBadge')}</span>
       </div>
       <div class="ui-window-controls">
-        <button id="btn-pin" class="ui-btn ui-btn-ghost ui-btn-win" type="button" title="Keep window always on top" aria-label="Always on top">📌</button>
-        <button id="btn-min" class="ui-btn ui-btn-ghost ui-btn-win" type="button" title="Minimize" aria-label="Minimize">─</button>
-        <button id="btn-close" class="ui-btn ui-btn-ghost ui-btn-win ui-btn-win-close" type="button" title="Hide to tray (Esc)" aria-label="Hide to tray">✕</button>
+        <button id="btn-pin" class="ui-btn ui-btn-ghost ui-btn-win" type="button" title="${t('window.pinTitle')}" aria-label="${t('window.pinAria')}">📌</button>
+        <button id="btn-min" class="ui-btn ui-btn-ghost ui-btn-win" type="button" title="${t('window.minimizeTitle')}" aria-label="${t('window.minimizeAria')}">─</button>
+        <button id="btn-close" class="ui-btn ui-btn-ghost ui-btn-win ui-btn-win-close" type="button" title="${t('window.closeTitle')}" aria-label="${t('window.closeAria')}">✕</button>
       </div>
     </header>
 
     <div class="app-body">
       <div class="toolbar">
         <div class="ui-inline">
-          <button id="btn-live" class="ui-btn" type="button" title="Toggle live transliteration (F2)">Translit ON</button>
-          <div class="ui-segmented" role="group" aria-label="Transliteration Preset">
-            ${PRESETS.map(
-              (p) =>
-                `<button class="ui-segmented-item" data-preset="${p.id}" title="${p.description}" type="button">${p.label}</button>`,
-            ).join('')}
-          </div>
+          <button id="btn-live" class="ui-btn" type="button" title="${t('toolbar.liveTitle')}">${t('toolbar.liveOn')}</button>
         </div>
         <div class="ui-inline">
-          <button id="btn-hints" class="ui-btn" type="button" title="Toggle transliteration cheat sheet">Map</button>
-          <button id="btn-vk" class="ui-btn" type="button" title="Toggle Russian virtual keyboard">Keys</button>
+          <button id="btn-hints" class="ui-btn" type="button" title="${t('toolbar.mapTitle')}">${t('toolbar.mapLabel')}</button>
+          <button id="btn-vk" class="ui-btn" type="button" title="${t('toolbar.keysTitle')}">${t('toolbar.keysLabel')}</button>
         </div>
       </div>
 
-      <section id="panel-hints" class="ui-panel is-hidden" aria-label="Mapping cheat sheet">
+      <section id="panel-hints" class="ui-panel is-hidden" aria-label="${t('toolbar.mapAria')}">
         <div class="cheatsheet">
           ${MAPPING_HINTS.map(
             (h) => `<span class="ui-chip"><span class="hint-lat">${h.lat}</span><span class="hint-cyr">${h.cyr}</span></span>`,
@@ -121,24 +113,24 @@ app.innerHTML = `
           lang="ru"
           spellcheck="true"
           autocomplete="off"
-          placeholder="Type in Latin (e.g. privet, kak dela? borshch) — Ctrl+Enter copies & hides, Esc hides..."
+          placeholder="${t('editor.placeholder')}"
         ></textarea>
       </main>
 
-      <section id="panel-vk" class="ui-panel is-hidden" aria-label="Virtual Russian keyboard">
+      <section id="panel-vk" class="ui-panel is-hidden" aria-label="${t('toolbar.keysAria')}">
         <div id="vk-container" class="vk-wrap"></div>
       </section>
 
       <footer class="footer-bar">
         <div class="footer-meta">
-          <span id="stats">0 chars · 0 words</span>
+          <span id="stats">${t('footer.stats', { chars: 0, words: 0 })}</span>
         </div>
         <div class="ui-inline">
-          <button id="btn-to-cyr" class="ui-btn" type="button" title="Convert all text from Latin to Cyrillic">Lat → Кир</button>
-          <button id="btn-to-lat" class="ui-btn" type="button" title="Convert all text from Cyrillic to Latin">Кир → Lat</button>
-          <button id="btn-clear" class="ui-btn" type="button" title="Clear editor">Clear</button>
-          <button id="btn-copy" class="ui-btn" type="button" title="Copy to clipboard (Ctrl+Shift+C)">Copy</button>
-          <button id="btn-copy-hide" class="ui-btn ui-btn-primary" type="button" title="Copy & hide to tray (Ctrl+Enter)">Copy & Hide</button>
+          <button id="btn-to-cyr" class="ui-btn" type="button" title="${t('actions.toCyrillicTitle')}">${t('actions.toCyrillic')}</button>
+          <button id="btn-to-lat" class="ui-btn" type="button" title="${t('actions.toLatinTitle')}">${t('actions.toLatin')}</button>
+          <button id="btn-clear" class="ui-btn" type="button" title="${t('actions.clearTitle')}">${t('actions.clear')}</button>
+          <button id="btn-copy" class="ui-btn" type="button" title="${t('actions.copyTitle')}">${t('actions.copy')}</button>
+          <button id="btn-copy-hide" class="ui-btn ui-btn-primary" type="button" title="${t('actions.copyHideTitle')}">${t('actions.copyHide')}</button>
         </div>
       </footer>
     </div>
@@ -167,13 +159,12 @@ const panelVk = requireEl('#panel-vk', HTMLElement);
 const vkContainer = requireEl('#vk-container', HTMLDivElement);
 const btnCopy = requireEl('#btn-copy', HTMLButtonElement);
 const btnCopyHide = requireEl('#btn-copy-hide', HTMLButtonElement);
-const presetBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-preset]'));
 
 function updateStats(): void {
   const text = editor.value;
   const trimmed = text.trim();
   const words = trimmed ? trimmed.split(/\s+/).length : 0;
-  statsEl.textContent = `${String(text.length)} chars · ${String(words)} words`;
+  statsEl.textContent = t('footer.stats', { chars: text.length, words });
 }
 
 function renderVirtualKeyboard(): void {
@@ -204,7 +195,7 @@ function renderVirtualKeyboard(): void {
   const shiftBtn = document.createElement('button');
   shiftBtn.type = 'button';
   shiftBtn.className = `vk-key fn${shiftOn ? ' is-active' : ''}`;
-  shiftBtn.textContent = 'Shift';
+  shiftBtn.textContent = t('keyboard.shift');
   shiftBtn.addEventListener('mousedown', (e) => {
     e.preventDefault();
   });
@@ -216,7 +207,7 @@ function renderVirtualKeyboard(): void {
   const spaceBtn = document.createElement('button');
   spaceBtn.type = 'button';
   spaceBtn.className = 'vk-key space';
-  spaceBtn.textContent = 'Space';
+  spaceBtn.textContent = t('keyboard.space');
   spaceBtn.addEventListener('mousedown', (e) => {
     e.preventDefault();
   });
@@ -227,7 +218,7 @@ function renderVirtualKeyboard(): void {
   const bsBtn = document.createElement('button');
   bsBtn.type = 'button';
   bsBtn.className = 'vk-key fn';
-  bsBtn.textContent = '⌫ Back';
+  bsBtn.textContent = t('keyboard.backspace');
   bsBtn.addEventListener('mousedown', (e) => {
     e.preventDefault();
   });
@@ -267,16 +258,13 @@ function backspaceAtCursor(): void {
 }
 
 function syncUi(): void {
-  btnLive.textContent = prefs.liveEnabled ? 'Translit ON' : 'Raw Latin';
+  btnLive.textContent = prefs.liveEnabled ? t('toolbar.liveOn') : t('toolbar.liveOff');
   btnLive.classList.toggle('is-active', prefs.liveEnabled);
   btnHints.classList.toggle('is-active', prefs.showHints);
   btnVk.classList.toggle('is-active', prefs.showKeyboard);
   btnPin.classList.toggle('is-active', prefs.alwaysOnTop);
   panelHints.classList.toggle('is-hidden', !prefs.showHints);
   panelVk.classList.toggle('is-hidden', !prefs.showKeyboard);
-  for (const btn of presetBtns) {
-    btn.classList.toggle('is-active', btn.dataset['preset'] === prefs.preset);
-  }
 }
 
 async function applyAlwaysOnTop(): Promise<void> {
@@ -303,9 +291,9 @@ async function copyText(hideAfter: boolean): Promise<void> {
   }
 
   const targetBtn = hideAfter ? btnCopyHide : btnCopy;
-  const original = targetBtn.textContent || 'Copy';
+  const original = targetBtn.textContent || t('actions.copy');
   targetBtn.classList.add('is-copied');
-  targetBtn.textContent = 'Copied!';
+  targetBtn.textContent = t('actions.copied');
   setTimeout(() => {
     targetBtn.classList.remove('is-copied');
     targetBtn.textContent = original;
@@ -333,7 +321,7 @@ editor.addEventListener('input', (e) => {
   }
 
   const cursorPos = editor.selectionStart;
-  const result = applyLiveTranslit(prevValue, editor.value, cursorPos, prefs.preset);
+  const result = applyLiveTranslit(prevValue, editor.value, cursorPos);
   if (result.value !== editor.value) {
     editor.value = result.value;
     editor.setSelectionRange(result.cursor, result.cursor);
@@ -348,16 +336,6 @@ btnLive.addEventListener('click', () => {
   syncUi();
   editor.focus();
 });
-
-for (const btn of presetBtns) {
-  btn.addEventListener('click', () => {
-    const nextPreset = btn.dataset['preset'] === 'phonetic' ? 'phonetic' : 'standard';
-    prefs.preset = nextPreset;
-    savePrefs(prefs);
-    syncUi();
-    editor.focus();
-  });
-}
 
 btnHints.addEventListener('click', () => {
   prefs.showHints = !prefs.showHints;
@@ -382,7 +360,7 @@ btnPin.addEventListener('click', () => {
 });
 
 requireEl('#btn-to-cyr', HTMLButtonElement).addEventListener('click', () => {
-  editor.value = latinToCyrillic(editor.value, prefs.preset);
+  editor.value = latinToCyrillic(editor.value);
   prevValue = editor.value;
   updateStats();
   editor.focus();
