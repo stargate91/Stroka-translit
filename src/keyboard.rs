@@ -1,4 +1,4 @@
-//! Virtual on-screen Russian keyboard layout matching `src/keyboard.ts`.
+//! Virtual on-screen Russian ЙЦУКЕН / typographic keyboard layout.
 
 /// Single character key on the virtual Russian keyboard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -25,6 +25,22 @@ use self::titlebar::{build_app_menu_overlay, build_lang_menu_overlay, build_titl
 
 /// Default pointer travel threshold (logical pixels) before titlebar drag activates OS window move.
 pub const TITLEBAR_DRAG_THRESHOLD_PX: f32 = 4.0;
+/// Base minimum window width in logical pixels.
+pub const MIN_WINDOW_WIDTH: f32 = 480.0;
+/// Base minimum window height in logical pixels when optional drawers are collapsed.
+pub const MIN_WINDOW_HEIGHT: f32 = 320.0;
+
+/// Computes the minimum window size required so the editor, optional drawers, and footer never clip.
+#[must_use]
+pub const fn min_window_size(show_hints: bool, show_keyboard: bool) -> iced::Size {
+    let min_height = match (show_hints, show_keyboard) {
+        (false, false) => MIN_WINDOW_HEIGHT,
+        (true, false) => 400.0,
+        (false, true) => 440.0,
+        (true, true) => 510.0,
+    };
+    iced::Size::new(MIN_WINDOW_WIDTH, min_height)
+}
 
 /// Returns `true` when pointer movement from `origin` to `current` reaches `threshold` pixels.
 #[must_use]
@@ -86,12 +102,14 @@ pub enum Message {
     ToggleMaximize,
     MinimizeWindow,
     HideWindow,
-    Undo,
-    Redo,
     WindowOpened(iced::window::Id),
     WindowResized(iced::window::Id, iced::Size),
     WindowCloseRequested(iced::window::Id),
     MaximizedChecked(bool),
+    MinimizedChecked(Option<bool>),
+    ToggleCheckedMinimized(Option<bool>),
+    AutostartStatusLoaded(u64, bool),
+    AutostartToggled(Result<bool, String>),
     Desktop(crate::desktop::DesktopEvent),
     ThemeFileChanged,
     ShortcutKeyPressed {
@@ -115,12 +133,14 @@ pub struct ViewModel<'a> {
     pub editor_id: &'a iced::widget::Id,
     pub editor_scroll_id: &'a iced::widget::Id,
     pub editor_content: &'a text_editor::Content,
+    pub window_width: f32,
     pub char_count: usize,
     pub word_count: usize,
     pub selected_chars: usize,
     pub prefs: &'a AppPrefs,
     pub palette: &'a ThemePalette,
     pub maximized: bool,
+    pub titlebar_pressed: bool,
     pub hotkey_active: bool,
     pub autostart_enabled: bool,
     pub vk_shift_on: bool,
@@ -330,12 +350,17 @@ fn build_editor<'a>(vm: &ViewModel<'a>) -> Element<'a, Message> {
 
     let keybindings = vm.prefs.keybindings;
     let overlay_open = vm.overlay != ActiveOverlay::None;
+    let editor_min_height = match (vm.prefs.show_hints, vm.prefs.show_keyboard) {
+        (true, true) => 68.0,
+        (true, false) | (false, true) => 96.0,
+        (false, false) => 136.0,
+    };
 
     let editor = text_editor(vm.editor_content)
         .id(vm.editor_id.clone())
         .placeholder(&strings.editor.placeholder)
         .height(Length::Shrink)
-        .min_height(136.0)
+        .min_height(editor_min_height)
         .size(16)
         .padding(12)
         .on_action(Message::EditorAction)
@@ -396,7 +421,11 @@ fn build_editor<'a>(vm: &ViewModel<'a>) -> Element<'a, Message> {
         .into()
 }
 
-fn build_footer_meta<'a>(vm: &ViewModel<'a>) -> Element<'a, Message> {
+fn build_footer_meta<'a>(
+    vm: &ViewModel<'a>,
+    stats_text: String,
+    selection_text: Option<String>,
+) -> Element<'a, Message> {
     let pal = vm.palette;
     let strings = dict(vm.prefs.locale);
 
@@ -408,20 +437,12 @@ fn build_footer_meta<'a>(vm: &ViewModel<'a>) -> Element<'a, Message> {
     let border_danger = to_color(pal.border_danger);
     let text_danger = to_color(pal.text_danger);
 
-    let mut meta = row![
-        text(format_stats(vm.prefs.locale, vm.char_count, vm.word_count,))
-            .size(12)
-            .color(text_muted)
-    ]
-    .spacing(8)
-    .align_y(Alignment::Center);
+    let mut meta = row![text(stats_text).size(12).color(text_muted)]
+        .spacing(8)
+        .align_y(Alignment::Center);
 
-    if vm.selected_chars > 0 {
-        meta = meta.push(
-            text(format_selection(vm.prefs.locale, vm.selected_chars))
-                .size(12)
-                .color(text_primary),
-        );
+    if let Some(sel) = selection_text {
+        meta = meta.push(text(sel).size(12).color(text_primary));
     }
 
     if vm.copy_feedback == CopyFeedback::Error {
@@ -468,18 +489,54 @@ fn build_footer_meta<'a>(vm: &ViewModel<'a>) -> Element<'a, Message> {
     meta.into()
 }
 
+#[allow(clippy::cast_precision_loss)]
+fn estimate_text_width(text_len_chars: usize, px_per_char: f32) -> f32 {
+    (text_len_chars as f32) * px_per_char
+}
+
+fn footer_uses_two_rows(
+    vm: &ViewModel<'_>,
+    stats_text: &str,
+    selection_text: Option<&str>,
+    copy_label: &str,
+) -> bool {
+    let strings = dict(vm.prefs.locale);
+    let mut meta_width = estimate_text_width(stats_text.chars().count(), 7.2);
+    if let Some(sel) = selection_text {
+        meta_width += 8.0 + estimate_text_width(sel.chars().count(), 7.2);
+    }
+    if vm.copy_feedback == CopyFeedback::Error {
+        meta_width += 26.0 + estimate_text_width(strings.actions.copy_error.chars().count(), 7.0);
+    } else if vm.can_undo_clear {
+        meta_width += 26.0 + estimate_text_width(strings.actions.undo_clear.chars().count(), 7.0);
+    }
+
+    let action_chars = strings.actions.to_cyrillic.chars().count()
+        + strings.actions.to_latin.chars().count()
+        + strings.actions.clear.chars().count()
+        + copy_label.chars().count();
+    let actions_width = 130.0 + estimate_text_width(action_chars, 8.0);
+    let required_width = 32.0 + 10.0 + meta_width + actions_width + 32.0;
+
+    vm.window_width < required_width
+}
+
 fn build_footer<'a>(vm: &ViewModel<'a>) -> Element<'a, Message> {
     let pal = vm.palette;
     let strings = dict(vm.prefs.locale);
     let border_subtle = to_color(pal.border_subtle);
 
     let has_text = vm.char_count > 0;
-    let meta = build_footer_meta(vm);
+    let stats_text = format_stats(vm.prefs.locale, vm.char_count, vm.word_count);
+    let selection_text =
+        (vm.selected_chars > 0).then(|| format_selection(vm.prefs.locale, vm.selected_chars));
 
     let copy_label = match vm.copy_feedback {
         CopyFeedback::Copied => strings.actions.copied.as_str(),
         CopyFeedback::None | CopyFeedback::Error => strings.actions.copy.as_str(),
     };
+    let two_rows = footer_uses_two_rows(vm, &stats_text, selection_text.as_deref(), copy_label);
+    let meta = build_footer_meta(vm, stats_text, selection_text);
 
     let actions = row![
         subtle_button(
@@ -505,6 +562,24 @@ fn build_footer<'a>(vm: &ViewModel<'a>) -> Element<'a, Message> {
     .spacing(6)
     .align_y(Alignment::Center);
 
+    // Put Fill on `meta` (or stack into 2 rows when narrow) so `iced` always lays out `actions`
+    // in pass 1 with full available width, preventing the rightmost Copy button from clamping.
+    let footer_body: Element<'a, Message> = if two_rows {
+        column![
+            meta,
+            row![space::horizontal().width(Fill), actions].align_y(Alignment::Center),
+        ]
+        .spacing(8)
+        .width(Fill)
+        .into()
+    } else {
+        row![container(meta).width(Fill), actions]
+            .spacing(10)
+            .align_y(Alignment::Center)
+            .width(Fill)
+            .into()
+    };
+
     column![
         container(space().width(Fill).height(Length::Fixed(1.0))).style(move |_theme| {
             container::Style {
@@ -512,13 +587,7 @@ fn build_footer<'a>(vm: &ViewModel<'a>) -> Element<'a, Message> {
                 ..container::Style::default()
             }
         }),
-        container(
-            row![meta, space::horizontal().width(Fill), actions]
-                .spacing(10)
-                .align_y(Alignment::Center),
-        )
-        .width(Fill)
-        .padding([10, 16]),
+        container(footer_body).width(Fill).padding([10, 16]),
     ]
     .into()
 }
@@ -700,5 +769,78 @@ mod tests {
             iced::Point::new(103.0, 23.0),
             TITLEBAR_DRAG_THRESHOLD_PX
         ));
+    }
+
+    #[test]
+    fn min_window_size_scales_with_open_drawers() {
+        let base = min_window_size(false, false);
+        let hints = min_window_size(true, false);
+        let keyboard = min_window_size(false, true);
+        let both = min_window_size(true, true);
+
+        assert!((base.width - MIN_WINDOW_WIDTH).abs() < f32::EPSILON);
+        assert!((base.height - MIN_WINDOW_HEIGHT).abs() < f32::EPSILON);
+        assert!(hints.height > base.height);
+        assert!(keyboard.height > hints.height);
+        assert!(both.height > keyboard.height);
+    }
+
+    #[test]
+    fn footer_stacks_into_two_rows_for_russian_or_narrow_windows() {
+        let ed_id = iced::widget::Id::unique();
+        let scroll_id = iced::widget::Id::unique();
+        let content = text_editor::Content::new();
+        let pal = ThemePalette::dark();
+        let mut prefs = AppPrefs {
+            locale: LocaleCode::Ru,
+            ..AppPrefs::default()
+        };
+
+        let uses_two_rows = |window_width: f32,
+                             prefs: &AppPrefs,
+                             char_count: usize,
+                             selected_chars: usize|
+         -> bool {
+            let vm = ViewModel {
+                editor_id: &ed_id,
+                editor_scroll_id: &scroll_id,
+                editor_content: &content,
+                window_width,
+                char_count,
+                word_count: 2,
+                selected_chars,
+                prefs,
+                palette: &pal,
+                maximized: false,
+                titlebar_pressed: false,
+                hotkey_active: true,
+                autostart_enabled: false,
+                vk_shift_on: false,
+                can_undo_clear: false,
+                copy_feedback: CopyFeedback::None,
+                overlay: ActiveOverlay::None,
+                recording_shortcut: None,
+                binding_error: None,
+            };
+            let stats = format_stats(prefs.locale, char_count, vm.word_count);
+            let sel = (selected_chars > 0).then(|| format_selection(prefs.locale, selected_chars));
+            footer_uses_two_rows(
+                &vm,
+                &stats,
+                sel.as_deref(),
+                dict(prefs.locale).actions.copy.as_str(),
+            )
+        };
+
+        // Russian at default 600px wraps cleanly so Copy never gets squished.
+        assert!(uses_two_rows(600.0, &prefs, 10, 0));
+        assert!(!uses_two_rows(700.0, &prefs, 10, 0));
+
+        // English fits single row at 600px unless extra badges or huge counters push width over.
+        prefs.locale = LocaleCode::En;
+        assert!(!uses_two_rows(600.0, &prefs, 10, 0));
+        assert!(uses_two_rows(480.0, &prefs, 10, 0));
+        assert!(uses_two_rows(600.0, &prefs, 10, 5));
+        assert!(uses_two_rows(600.0, &prefs, 12_345_678, 0));
     }
 }

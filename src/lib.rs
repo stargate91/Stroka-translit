@@ -10,6 +10,7 @@ pub mod keybindings;
 pub mod keyboard;
 pub mod logger;
 pub mod prefs;
+pub mod single_instance;
 pub mod theme;
 pub mod translit;
 pub mod ui;

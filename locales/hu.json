@@ -3,19 +3,7 @@
     "name": "Stroka",
     "subtitle": "Строка",
     "documentTitle": "Stroka · Строка",
-    "hotkeyBadge": "Ctrl+Alt+T",
-    "hotkeyAria": "Gyorsbillentyűk",
     "hotkeyUnavailable": "A {{hotkey}} gyorsbillentyűt egy másik alkalmazás foglalja"
-  },
-  "window": {
-    "pinAria": "Mindig felül",
-    "themeLightAria": "Világos téma",
-    "themeDarkAria": "Sötét téma",
-    "minimizeAria": "Kicsinyítés",
-    "maximizeAria": "Ablak nagyítása",
-    "restoreAria": "Ablak visszaállítása",
-    "closeAria": "Ablak elrejtése",
-    "languageAria": "Felület nyelve"
   },
   "tray": {
     "tooltip": "Stroka · Строка ({{hotkey}})",
@@ -24,7 +12,6 @@
   },
   "shortcuts": {
     "title": "Gyorsbillentyűk",
-    "closeAria": "Gyorsbillentyűk bezárása",
     "globalToggle": "Előhívás / elrejtés bárhonnan",
     "switchMode": "Orosz / Latin módváltás",
     "copyHide": "Másolás és ablak elrejtése",
@@ -38,14 +25,10 @@
     "errConflict": "Ez a kombináció már egy másik művelethez tartozik"
   },
   "toolbar": {
-    "modeAria": "Gépelési mód",
     "modeRussian": "Orosz",
     "modeLatin": "Latin",
     "mapLabel": "Útmutató",
-    "mapAria": "Betű útmutató",
-    "insertHintAria": "{{char}} beszúrása",
-    "keysLabel": "Billentyűzet",
-    "keysAria": "Képernyő-billentyűzet"
+    "keysLabel": "Billentyűzet"
   },
   "editor": {
     "placeholder": "Írj oroszul latin betűkkel (pl. privet, spasibo)…"

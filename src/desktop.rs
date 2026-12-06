@@ -1,5 +1,5 @@
-//! OS desktop integration: tray icon & menu, global `Ctrl+Alt+T` hotkey,
-//! clipboard access, and window icon decoding.
+//! OS desktop integration: tray icon & menu, customizable global toggle hotkey,
+//! persistent clipboard access, desktop event bus, and window icon decoding.
 
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -18,24 +18,50 @@ use crate::logger;
 
 const ICON_32_PNG: &[u8] = include_bytes!("../assets/32x32.png");
 const ICON_128_PNG: &[u8] = include_bytes!("../assets/128x128.png");
+const MAX_PENDING_DESKTOP_EVENTS: usize = 32;
 
 /// Desktop-wide events routed back into the `iced` daemon loop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DesktopEvent {
-    /// Show, focus, or hide the main window (from tray click, tray menu, or `Ctrl+Alt+T`).
+    /// Show, focus, or hide the main window (from tray click, tray menu, or global hotkey).
     ToggleWindow,
+    /// Show and focus the main window (for example when a second instance is launched).
+    ShowWindow,
     /// Terminate the application cleanly (from tray `Quit`).
     Quit,
 }
 
-static EVENT_TX: OnceLock<Mutex<Option<UnboundedSender<DesktopEvent>>>> = OnceLock::new();
+#[derive(Default)]
+struct DesktopEventBus {
+    tx: Option<UnboundedSender<DesktopEvent>>,
+    pending: Vec<DesktopEvent>,
+}
 
-fn dispatch_desktop_event(event: DesktopEvent) {
-    if let Some(cell) = EVENT_TX.get() {
-        if let Ok(guard) = cell.lock() {
-            if let Some(tx) = guard.as_ref() {
-                let _ = tx.unbounded_send(event);
+static EVENT_BUS: OnceLock<Mutex<DesktopEventBus>> = OnceLock::new();
+
+fn event_bus() -> &'static Mutex<DesktopEventBus> {
+    EVENT_BUS.get_or_init(|| Mutex::new(DesktopEventBus::default()))
+}
+
+/// Dispatches a [`DesktopEvent`] to the `iced` subscription, buffering briefly if called before boot.
+pub fn dispatch_desktop_event(event: DesktopEvent) {
+    match event_bus().lock() {
+        Ok(mut bus) => {
+            if let Some(tx) = bus.tx.as_ref() {
+                if tx.unbounded_send(event).is_ok() {
+                    return;
+                }
+                logger::warn("desktop", "desktop event channel closed; buffering event");
+                bus.tx = None;
             }
+            if bus.pending.len() < MAX_PENDING_DESKTOP_EVENTS {
+                bus.pending.push(event);
+            } else {
+                logger::warn("desktop", "dropping desktop event: pending buffer full");
+            }
+        }
+        Err(_) => {
+            logger::error("desktop", "desktop event bus mutex poisoned");
         }
     }
 }
@@ -83,17 +109,28 @@ fn decode_png_rgba(bytes: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
 /// Loads the `128x128` PNG window icon for `iced::window::Settings`.
 #[must_use]
 pub fn load_window_icon() -> Option<window::Icon> {
-    let (rgba, width, height) = decode_png_rgba(ICON_128_PNG)?;
-    window::icon::from_rgba(rgba, width, height).ok()
+    let Some((rgba, width, height)) = decode_png_rgba(ICON_128_PNG) else {
+        logger::warn("desktop", "128x128.png window icon could not be decoded");
+        return None;
+    };
+    match window::icon::from_rgba(rgba, width, height) {
+        Ok(icon) => Some(icon),
+        Err(err) => {
+            logger::warn("desktop", &format!("failed to create window icon: {err}"));
+            None
+        }
+    }
 }
 
-/// Holds the active tray icon, menu items, and global hotkey manager on the main event loop thread.
+/// Holds the active tray icon, menu items, global hotkey manager, and persistent clipboard
+/// handle on the main event loop thread.
 pub struct DesktopController {
     tray: Option<TrayIcon>,
     toggle_item: Option<MenuItem>,
     quit_item: Option<MenuItem>,
     hotkey_manager: Option<GlobalHotKeyManager>,
     active_hotkey: Option<HotKey>,
+    clipboard: Option<arboard::Clipboard>,
     pub hotkey_active: bool,
 }
 
@@ -181,14 +218,53 @@ impl DesktopController {
             }
         }
 
+        let clipboard = match arboard::Clipboard::new() {
+            Ok(cb) => Some(cb),
+            Err(err) => {
+                logger::warn(
+                    "clipboard",
+                    &format!("Initial clipboard init deferred: {err}"),
+                );
+                None
+            }
+        };
+
         Self {
             tray,
             toggle_item: toggle_item_out,
             quit_item: quit_item_out,
             hotkey_manager,
             active_hotkey,
+            clipboard,
             hotkey_active,
         }
+    }
+
+    /// Copies UTF-8 text using the persistent `arboard::Clipboard` handle (retaining Linux X11/Wayland ownership),
+    /// lazily creating or recreating the handle if needed.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error description if opening or writing the OS clipboard fails.
+    pub fn copy_text(&mut self, text: &str) -> Result<(), String> {
+        if let Some(cb) = self.clipboard.as_mut() {
+            match cb.set_text(text.to_owned()) {
+                Ok(()) => return Ok(()),
+                Err(err) => {
+                    logger::warn(
+                        "clipboard",
+                        &format!("persistent clipboard handle failed ({err}); recreating"),
+                    );
+                    self.clipboard = None;
+                }
+            }
+        }
+        let mut fresh = arboard::Clipboard::new().map_err(|err| err.to_string())?;
+        fresh
+            .set_text(text.to_owned())
+            .map_err(|err| err.to_string())?;
+        self.clipboard = Some(fresh);
+        Ok(())
     }
 
     /// Updates tray tooltip and context menu labels to match the active locale and global shortcut.
@@ -320,14 +396,17 @@ pub fn copy_to_clipboard(text: &str) -> Result<(), String> {
         .map_err(|err| err.to_string())
 }
 
-/// Event-driven subscription delivering tray clicks, tray menu selections, and `Ctrl+Alt+T` presses.
+/// Event-driven subscription delivering tray clicks, tray menu selections, single-instance wake-ups,
+/// and global shortcut presses.
 pub fn desktop_event_subscription() -> Subscription<DesktopEvent> {
     Subscription::run(|| {
         iced::stream::channel(32, async |mut output| {
             let (tx, mut rx) = unbounded::<DesktopEvent>();
-            let cell = EVENT_TX.get_or_init(|| Mutex::new(None));
-            if let Ok(mut guard) = cell.lock() {
-                *guard = Some(tx);
+            if let Ok(mut bus) = event_bus().lock() {
+                for event in bus.pending.drain(..) {
+                    let _ = tx.unbounded_send(event);
+                }
+                bus.tx = Some(tx);
             }
 
             while let Some(event) = rx.next().await {
@@ -348,5 +427,13 @@ mod tests {
         assert!(decode_png_rgba(ICON_32_PNG).is_some());
         assert!(decode_png_rgba(ICON_128_PNG).is_some());
         assert!(load_window_icon().is_some());
+    }
+
+    #[test]
+    fn event_bus_buffers_pre_subscription_events() {
+        let before = event_bus().lock().map_or(0, |b| b.pending.len());
+        dispatch_desktop_event(DesktopEvent::ShowWindow);
+        let after = event_bus().lock().map_or(0, |b| b.pending.len());
+        assert_eq!(after, before + 1);
     }
 }

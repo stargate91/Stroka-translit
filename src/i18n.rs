@@ -81,13 +81,16 @@ pub enum PluralCategory {
 
 /// CLDR plural form template map (`{{count}}` placeholder).
 #[derive(Debug, Clone, Deserialize, Default)]
-#[serde(default)]
+#[serde(deny_unknown_fields)]
 pub struct PluralTable {
     /// Optional `one` form.
+    #[serde(default)]
     pub one: Option<String>,
     /// Optional `few` form.
+    #[serde(default)]
     pub few: Option<String>,
     /// Optional `many` form.
+    #[serde(default)]
     pub many: Option<String>,
     /// Required/fallback `other` form.
     pub other: String,
@@ -108,33 +111,17 @@ impl PluralTable {
 
 /// Application metadata and top bar strings.
 #[derive(Debug, Clone, Deserialize, Default)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AppStrings {
     pub name: String,
     pub subtitle: String,
     pub document_title: String,
-    pub hotkey_badge: String,
-    pub hotkey_aria: String,
     pub hotkey_unavailable: String,
-}
-
-/// Window chrome button accessibility labels.
-#[derive(Debug, Clone, Deserialize, Default)]
-#[serde(rename_all = "camelCase", default)]
-pub struct WindowStrings {
-    pub pin_aria: String,
-    pub theme_light_aria: String,
-    pub theme_dark_aria: String,
-    pub minimize_aria: String,
-    pub maximize_aria: String,
-    pub restore_aria: String,
-    pub close_aria: String,
-    pub language_aria: String,
 }
 
 /// System tray labels.
 #[derive(Debug, Clone, Deserialize, Default)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TrayStrings {
     pub tooltip: String,
     pub toggle: String,
@@ -143,10 +130,9 @@ pub struct TrayStrings {
 
 /// Keyboard shortcut help strings.
 #[derive(Debug, Clone, Deserialize, Default)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ShortcutStrings {
     pub title: String,
-    pub close_aria: String,
     pub global_toggle: String,
     pub switch_mode: String,
     pub copy_hide: String,
@@ -160,30 +146,26 @@ pub struct ShortcutStrings {
     pub err_conflict: String,
 }
 
-/// Toolbar labels and accessibility descriptions.
+/// Toolbar labels.
 #[derive(Debug, Clone, Deserialize, Default)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ToolbarStrings {
-    pub mode_aria: String,
     pub mode_russian: String,
     pub mode_latin: String,
     pub map_label: String,
-    pub map_aria: String,
-    pub insert_hint_aria: String,
     pub keys_label: String,
-    pub keys_aria: String,
 }
 
 /// Main text editor strings.
 #[derive(Debug, Clone, Deserialize, Default)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct EditorStrings {
     pub placeholder: String,
 }
 
 /// Virtual keyboard key labels.
 #[derive(Debug, Clone, Deserialize, Default)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct KeyboardStrings {
     pub shift: String,
     pub space: String,
@@ -192,7 +174,7 @@ pub struct KeyboardStrings {
 
 /// Footer status bar strings.
 #[derive(Debug, Clone, Deserialize, Default)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FooterStrings {
     pub chars: PluralTable,
     pub words: PluralTable,
@@ -202,7 +184,7 @@ pub struct FooterStrings {
 
 /// Action bar button and feedback strings.
 #[derive(Debug, Clone, Deserialize, Default)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ActionStrings {
     pub to_cyrillic: String,
     pub to_latin: String,
@@ -215,7 +197,7 @@ pub struct ActionStrings {
 
 /// Titlebar app menu labels.
 #[derive(Debug, Clone, Deserialize, Default)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MenuStrings {
     pub autostart: String,
     pub keybindings: String,
@@ -224,7 +206,7 @@ pub struct MenuStrings {
 
 /// About modal strings.
 #[derive(Debug, Clone, Deserialize, Default)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AboutStrings {
     pub title: String,
     pub description: String,
@@ -237,10 +219,9 @@ pub struct AboutStrings {
 
 /// Complete typed translation dictionary for one locale.
 #[derive(Debug, Clone, Deserialize, Default)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct LocaleDict {
     pub app: AppStrings,
-    pub window: WindowStrings,
     pub tray: TrayStrings,
     pub shortcuts: ShortcutStrings,
     pub toolbar: ToolbarStrings,
@@ -381,15 +362,6 @@ pub fn format_hotkey_template(template: &str, hotkey: &str) -> String {
     template.replace("{{hotkey}}", hotkey)
 }
 
-/// Formats the accessible label for inserting a Cyrillic mapping hint character.
-#[must_use]
-pub fn format_insert_hint_aria(locale: LocaleCode, ch: &str) -> String {
-    dict(locale)
-        .toolbar
-        .insert_hint_aria
-        .replace("{{char}}", ch)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -400,14 +372,97 @@ mod tests {
     fn embedded_locales_parse_cleanly() -> TestResult {
         for locale in SUPPORTED_LOCALES {
             let parsed = parse_embedded_locale(locale)?;
-            assert_ne!(parsed.app.name, "");
-            assert_ne!(parsed.actions.copy, "");
-            assert_ne!(parsed.footer.stats, "");
-            assert_ne!(parsed.menu.autostart, "");
-            assert_ne!(parsed.menu.keybindings, "");
-            assert_ne!(parsed.menu.about, "");
-            assert_ne!(parsed.about.title, "");
-            assert_ne!(parsed.about.description, "");
+            let required_fields = [
+                parsed.app.name.as_str(),
+                parsed.app.subtitle.as_str(),
+                parsed.app.document_title.as_str(),
+                parsed.app.hotkey_unavailable.as_str(),
+                parsed.tray.tooltip.as_str(),
+                parsed.tray.toggle.as_str(),
+                parsed.tray.quit.as_str(),
+                parsed.shortcuts.title.as_str(),
+                parsed.shortcuts.global_toggle.as_str(),
+                parsed.shortcuts.switch_mode.as_str(),
+                parsed.shortcuts.copy_hide.as_str(),
+                parsed.shortcuts.hide_window.as_str(),
+                parsed.shortcuts.open_keybindings.as_str(),
+                parsed.shortcuts.recording.as_str(),
+                parsed.shortcuts.hint.as_str(),
+                parsed.shortcuts.reset.as_str(),
+                parsed.shortcuts.err_needs_modifier.as_str(),
+                parsed.shortcuts.err_reserved.as_str(),
+                parsed.shortcuts.err_conflict.as_str(),
+                parsed.toolbar.mode_russian.as_str(),
+                parsed.toolbar.mode_latin.as_str(),
+                parsed.toolbar.map_label.as_str(),
+                parsed.toolbar.keys_label.as_str(),
+                parsed.editor.placeholder.as_str(),
+                parsed.keyboard.shift.as_str(),
+                parsed.keyboard.space.as_str(),
+                parsed.keyboard.backspace.as_str(),
+                parsed.footer.chars.other.as_str(),
+                parsed.footer.words.other.as_str(),
+                parsed.footer.stats.as_str(),
+                parsed.footer.selected.as_str(),
+                parsed.actions.to_cyrillic.as_str(),
+                parsed.actions.to_latin.as_str(),
+                parsed.actions.clear.as_str(),
+                parsed.actions.undo_clear.as_str(),
+                parsed.actions.copy.as_str(),
+                parsed.actions.copied.as_str(),
+                parsed.actions.copy_error.as_str(),
+                parsed.menu.autostart.as_str(),
+                parsed.menu.keybindings.as_str(),
+                parsed.menu.about.as_str(),
+                parsed.about.title.as_str(),
+                parsed.about.description.as_str(),
+                parsed.about.version_label.as_str(),
+                parsed.about.stack_label.as_str(),
+                parsed.about.stack_value.as_str(),
+                parsed.about.license_label.as_str(),
+                parsed.about.config_label.as_str(),
+            ];
+            for value in required_fields {
+                assert_ne!(value.trim(), "");
+            }
+            if locale == LocaleCode::Ru {
+                assert!(parsed
+                    .footer
+                    .chars
+                    .one
+                    .as_deref()
+                    .is_some_and(|s| !s.is_empty()));
+                assert!(parsed
+                    .footer
+                    .chars
+                    .few
+                    .as_deref()
+                    .is_some_and(|s| !s.is_empty()));
+                assert!(parsed
+                    .footer
+                    .chars
+                    .many
+                    .as_deref()
+                    .is_some_and(|s| !s.is_empty()));
+                assert!(parsed
+                    .footer
+                    .words
+                    .one
+                    .as_deref()
+                    .is_some_and(|s| !s.is_empty()));
+                assert!(parsed
+                    .footer
+                    .words
+                    .few
+                    .as_deref()
+                    .is_some_and(|s| !s.is_empty()));
+                assert!(parsed
+                    .footer
+                    .words
+                    .many
+                    .as_deref()
+                    .is_some_and(|s| !s.is_empty()));
+            }
         }
         Ok(())
     }
@@ -443,9 +498,8 @@ mod tests {
     }
 
     #[test]
-    fn selection_and_hint_formatting() {
+    fn selection_formatting() {
         assert_eq!(format_selection(LocaleCode::En, 1200), "· 1,200 selected");
-        assert!(format_insert_hint_aria(LocaleCode::En, "ж").contains('ж'));
     }
 
     #[test]

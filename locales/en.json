@@ -3,19 +3,7 @@
     "name": "Stroka",
     "subtitle": "Строка",
     "documentTitle": "Stroka · Строка",
-    "hotkeyBadge": "Ctrl+Alt+T",
-    "hotkeyAria": "Keyboard shortcuts",
     "hotkeyUnavailable": "Global {{hotkey}} shortcut is in use by another app"
-  },
-  "window": {
-    "pinAria": "Always on top",
-    "themeLightAria": "Light theme",
-    "themeDarkAria": "Dark theme",
-    "minimizeAria": "Minimize",
-    "maximizeAria": "Maximize window",
-    "restoreAria": "Restore window",
-    "closeAria": "Hide window",
-    "languageAria": "Interface language"
   },
   "tray": {
     "tooltip": "Stroka · Строка ({{hotkey}})",
@@ -24,7 +12,6 @@
   },
   "shortcuts": {
     "title": "Shortcuts",
-    "closeAria": "Close shortcuts",
     "globalToggle": "Show or hide Stroka anywhere",
     "switchMode": "Switch Russian / Latin mode",
     "copyHide": "Copy text & hide Stroka",
@@ -38,14 +25,10 @@
     "errConflict": "Shortcut is already assigned to another action"
   },
   "toolbar": {
-    "modeAria": "Typing mode",
     "modeRussian": "Russian",
     "modeLatin": "Latin",
     "mapLabel": "Guide",
-    "mapAria": "Letter guide",
-    "insertHintAria": "Insert {{char}}",
-    "keysLabel": "Keyboard",
-    "keysAria": "On-screen Russian keyboard"
+    "keysLabel": "Keyboard"
   },
   "editor": {
     "placeholder": "Type Russian with Latin keys (e.g. privet, spasibo)…"

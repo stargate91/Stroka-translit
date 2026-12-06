@@ -6,6 +6,8 @@ use global_hotkey::hotkey::{Code as GlobalCode, HotKey, Modifiers as GlobalModif
 use iced::keyboard;
 use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::logger;
+
 /// Configurable application shortcut actions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShortcutAction {
@@ -502,6 +504,9 @@ impl BindingKey {
     }
 
     /// Maps an `iced` logical + physical key pair to a supported `BindingKey`.
+    /// Prefers named keys and `key.to_latin(physical)` (so QWERTZ/AZERTY/Dvorak match logically
+    /// while Cyrillic/non-Latin layouts resolve via `to_latin`'s physical fallback), falling back
+    /// to `Physical::Code` for non-Latin punctuation.
     /// Returns `None` for pure modifier keys (`Ctrl`, `Shift`, `Alt`, `Super`) or unsupported keys.
     #[must_use]
     pub fn from_iced(key: &keyboard::Key, physical: keyboard::key::Physical) -> Option<Self> {
@@ -512,39 +517,29 @@ impl BindingKey {
                 .map(|s| s.key);
         }
 
+        if let Some(ch) = key.to_latin(physical) {
+            let lower = ch.to_ascii_lowercase();
+            if let Some(found) = KEY_SPECS
+                .iter()
+                .find(|s| s.latin_char.is_some_and(|lit| lit.starts_with(lower)))
+            {
+                return Some(found.key);
+            }
+        }
+
         if let keyboard::key::Physical::Code(code) = physical {
             if let Some(found) = KEY_SPECS.iter().find(|s| s.iced_code == code) {
                 return Some(found.key);
             }
         }
 
-        if let Some(ch) = key.to_latin(physical) {
-            let lower = ch.to_ascii_lowercase();
-            return KEY_SPECS
-                .iter()
-                .find(|s| s.latin_char.is_some_and(|lit| lit.starts_with(lower)))
-                .map(|s| s.key);
-        }
-
         None
     }
 
-    fn matches_iced(self, key: &keyboard::Key, physical: keyboard::key::Physical) -> bool {
-        let spec = self.spec();
-        if let Some(expected_named) = spec.iced_named {
-            return matches!(key.as_ref(), keyboard::Key::Named(n) if n == expected_named);
-        }
-        if matches!(physical, keyboard::key::Physical::Code(code) if code == spec.iced_code) {
-            return true;
-        }
-        if let (Some(expected_char), Some(actual_char)) = (spec.latin_char, key.to_latin(physical))
-        {
-            return expected_char
-                .chars()
-                .next()
-                .is_some_and(|ec| ec == actual_char.to_ascii_lowercase());
-        }
-        false
+    /// Returns `true` when `key` + `physical` resolve to this `BindingKey`.
+    #[must_use]
+    pub fn matches_iced(self, key: &keyboard::Key, physical: keyboard::key::Physical) -> bool {
+        Self::from_iced(key, physical) == Some(self)
     }
 }
 
@@ -833,6 +828,19 @@ impl KeybindingsConfig {
         }
     }
 
+    fn validate_intrinsic(
+        action: ShortcutAction,
+        candidate: ShortcutBinding,
+    ) -> Result<(), BindingError> {
+        if !candidate.has_non_shift_modifier() && !candidate.key.spec().allows_bare {
+            return Err(BindingError::NeedsModifier);
+        }
+        if action != ShortcutAction::GlobalToggle && candidate.is_editor_reserved() {
+            return Err(BindingError::ReservedEditor);
+        }
+        Ok(())
+    }
+
     /// Validates whether `candidate` can safely be bound to `action`.
     ///
     /// # Errors
@@ -844,12 +852,7 @@ impl KeybindingsConfig {
         action: ShortcutAction,
         candidate: ShortcutBinding,
     ) -> Result<(), BindingError> {
-        if !candidate.has_non_shift_modifier() && !candidate.key.spec().allows_bare {
-            return Err(BindingError::NeedsModifier);
-        }
-        if action != ShortcutAction::GlobalToggle && candidate.is_editor_reserved() {
-            return Err(BindingError::ReservedEditor);
-        }
+        Self::validate_intrinsic(action, candidate)?;
         for other in ALL_SHORTCUT_ACTIONS {
             if other != action && self.get(other) == candidate {
                 return Err(BindingError::Conflict(other));
@@ -889,14 +892,94 @@ impl KeybindingsConfig {
             || is_undo_redo_shortcut(key, physical, modifiers)
     }
 
-    /// Merges valid fields from a partial JSON `"keybindings"` object, leaving invalid fields at their current values.
+    /// Merges valid, non-conflicting fields from a partial JSON `"keybindings"` object,
+    /// leaving invalid or conflicting fields at their current values.
     pub fn merge_json_map(&mut self, map: &serde_json::Map<String, serde_json::Value>) {
-        for action in ALL_SHORTCUT_ACTIONS {
-            if let Some(binding) = map
-                .get(action.json_key())
-                .and_then(serde_json::Value::as_str)
-                .and_then(ShortcutBinding::parse)
+        let mut candidates: [Option<ShortcutBinding>; ALL_SHORTCUT_ACTIONS.len()] =
+            [None; ALL_SHORTCUT_ACTIONS.len()];
+
+        for (idx, action) in ALL_SHORTCUT_ACTIONS.iter().copied().enumerate() {
+            let Some(raw_val) = map.get(action.json_key()) else {
+                continue;
+            };
+            let Some(binding) = raw_val.as_str().and_then(ShortcutBinding::parse) else {
+                logger::warn(
+                    "keybindings",
+                    &format!(
+                        "ignoring unparseable '{}' binding in prefs; keeping {}",
+                        action.json_key(),
+                        self.get(action).format()
+                    ),
+                );
+                continue;
+            };
+            if let Err(err) = Self::validate_intrinsic(action, binding) {
+                logger::warn(
+                    "keybindings",
+                    &format!(
+                        "ignoring invalid '{}' binding '{}' ({err:?}); keeping {}",
+                        action.json_key(),
+                        binding.format(),
+                        self.get(action).format()
+                    ),
+                );
+                continue;
+            }
+            if candidates
+                .iter()
+                .flatten()
+                .any(|existing| *existing == binding)
             {
+                logger::warn(
+                    "keybindings",
+                    &format!(
+                        "ignoring duplicate '{}' binding '{}'; keeping {}",
+                        action.json_key(),
+                        binding.format(),
+                        self.get(action).format()
+                    ),
+                );
+                continue;
+            }
+            candidates[idx] = Some(binding);
+        }
+
+        loop {
+            let mut changed = false;
+            for (idx, action) in ALL_SHORTCUT_ACTIONS.iter().copied().enumerate() {
+                let Some(binding) = candidates[idx] else {
+                    continue;
+                };
+                let conflicts_with_kept =
+                    ALL_SHORTCUT_ACTIONS
+                        .iter()
+                        .enumerate()
+                        .any(|(other_idx, &other)| {
+                            other != action
+                                && candidates[other_idx].is_none()
+                                && self.get(other) == binding
+                        });
+                if conflicts_with_kept {
+                    logger::warn(
+                        "keybindings",
+                        &format!(
+                            "ignoring conflicting '{}' binding '{}'; keeping {}",
+                            action.json_key(),
+                            binding.format(),
+                            self.get(action).format()
+                        ),
+                    );
+                    candidates[idx] = None;
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+
+        for (idx, action) in ALL_SHORTCUT_ACTIONS.iter().copied().enumerate() {
+            if let Some(binding) = candidates[idx] {
                 self.set(action, binding);
             }
         }
@@ -1037,5 +1120,82 @@ mod tests {
         let hk = cfg.global_toggle.to_global_hotkey();
         assert_eq!(hk.key, GlobalCode::KeyT);
         assert_eq!(hk.mods, GlobalModifiers::CONTROL | GlobalModifiers::ALT);
+    }
+
+    #[test]
+    fn respects_qwertz_logical_z_and_y_while_preserving_cyrillic_fallback() {
+        // Hungarian/German QWERTZ: logical 'z' sits on physical KeyY, logical 'y' on physical KeyZ.
+        let qwertz_z = keyboard::Key::Character("z".into());
+        let phys_y = keyboard::key::Physical::Code(keyboard::key::Code::KeyY);
+        assert_eq!(
+            BindingKey::from_iced(&qwertz_z, phys_y),
+            Some(BindingKey::Z)
+        );
+        assert!(BindingKey::Z.matches_iced(&qwertz_z, phys_y));
+        assert!(!BindingKey::Y.matches_iced(&qwertz_z, phys_y));
+        assert!(is_undo_redo_shortcut(
+            &qwertz_z,
+            phys_y,
+            keyboard::Modifiers::CTRL
+        ));
+
+        let qwertz_y = keyboard::Key::Character("y".into());
+        let phys_z = keyboard::key::Physical::Code(keyboard::key::Code::KeyZ);
+        assert_eq!(
+            BindingKey::from_iced(&qwertz_y, phys_z),
+            Some(BindingKey::Y)
+        );
+        assert!(BindingKey::Y.matches_iced(&qwertz_y, phys_z));
+        assert!(!BindingKey::Z.matches_iced(&qwertz_y, phys_z));
+
+        // Russian ЙЦУКЕН: Cyrillic 'я' on physical KeyZ resolves to Z; 'б' on physical Comma falls back to Comma.
+        let cyr_ya = keyboard::Key::Character("я".into());
+        assert!(BindingKey::Z.matches_iced(&cyr_ya, phys_z));
+        let cyr_be = keyboard::Key::Character("б".into());
+        let phys_comma = keyboard::key::Physical::Code(keyboard::key::Code::Comma);
+        assert!(BindingKey::Comma.matches_iced(&cyr_be, phys_comma));
+    }
+
+    #[test]
+    fn merge_json_map_rejects_invalid_reserved_and_conflicting_bindings_while_allowing_swaps(
+    ) -> TestResult {
+        let mut cfg = KeybindingsConfig::default();
+        let raw: serde_json::Map<String, serde_json::Value> = serde_json::from_str(
+            r#"{
+                "switchMode": "T",
+                "copyAndHide": "Ctrl+C",
+                "hideWindow": "F3",
+                "openKeybindings": "F3"
+            }"#,
+        )
+        .map_err(|_| "valid json map")?;
+
+        cfg.merge_json_map(&raw);
+        let defaults = KeybindingsConfig::default();
+        assert_eq!(cfg.switch_mode, defaults.switch_mode);
+        assert_eq!(cfg.copy_and_hide, defaults.copy_and_hide);
+        assert_eq!(cfg.hide_window.format(), "F3");
+        assert_eq!(cfg.open_keybindings, defaults.open_keybindings);
+
+        // Swapping two actions in one config file should succeed cleanly.
+        let mut swapped = KeybindingsConfig::default();
+        let swap_raw: serde_json::Map<String, serde_json::Value> = serde_json::from_str(
+            r#"{
+                "switchMode": "F1",
+                "openKeybindings": "F2"
+            }"#,
+        )
+        .map_err(|_| "valid swap json map")?;
+        swapped.merge_json_map(&swap_raw);
+        assert_eq!(swapped.switch_mode.format(), "F1");
+        assert_eq!(swapped.open_keybindings.format(), "F2");
+
+        // Assigning an existing action's default without reassigning the other is rejected.
+        let mut collision = KeybindingsConfig::default();
+        let collide_raw: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(r#"{ "switchMode": "F1" }"#).map_err(|_| "valid json")?;
+        collision.merge_json_map(&collide_raw);
+        assert_eq!(collision.switch_mode, defaults.switch_mode);
+        Ok(())
     }
 }

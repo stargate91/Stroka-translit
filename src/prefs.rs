@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Mutex, OnceLock};
 use std::thread;
 
@@ -87,40 +88,65 @@ pub fn prefs_path() -> Option<PathBuf> {
 /// Parses preferences JSON with per-field fallback to defaults on corrupt or unknown values.
 #[must_use]
 pub fn load_prefs_from_str(raw: &str) -> AppPrefs {
-    let Ok(Value::Object(map)) = serde_json::from_str::<Value>(raw) else {
-        return AppPrefs::default();
+    let map = match serde_json::from_str::<Value>(raw) {
+        Ok(Value::Object(map)) => map,
+        Ok(_) => {
+            logger::warn(
+                "prefs",
+                "prefs JSON root is not an object; falling back to defaults",
+            );
+            return AppPrefs::default();
+        }
+        Err(err) => {
+            logger::warn(
+                "prefs",
+                &format!("failed to parse prefs JSON ({err}); falling back to defaults"),
+            );
+            return AppPrefs::default();
+        }
     };
 
     let mut prefs = AppPrefs::default();
 
-    if let Some(v) = map.get("liveEnabled").and_then(Value::as_bool) {
-        prefs.live_enabled = v;
-    }
-    if let Some(v) = map.get("showKeyboard").and_then(Value::as_bool) {
-        prefs.show_keyboard = v;
-    }
-    if let Some(v) = map.get("showHints").and_then(Value::as_bool) {
-        prefs.show_hints = v;
-    }
-    if let Some(v) = map.get("alwaysOnTop").and_then(Value::as_bool) {
-        prefs.always_on_top = v;
-    }
-    if let Some(locale) = map
-        .get("locale")
-        .and_then(Value::as_str)
-        .and_then(LocaleCode::from_code)
-    {
-        prefs.locale = locale;
-    }
-    if let Some(raw_theme) = map.get("theme").and_then(Value::as_str) {
-        match raw_theme.trim().to_ascii_lowercase().as_str() {
-            "dark" => prefs.theme = ThemeMode::Dark,
-            "light" => prefs.theme = ThemeMode::Light,
-            _ => {}
+    let parse_bool = |key: &str, target: &mut bool| {
+        if let Some(val) = map.get(key) {
+            if let Some(b) = val.as_bool() {
+                *target = b;
+            } else {
+                logger::warn("prefs", &format!("ignoring non-boolean '{key}' in prefs"));
+            }
+        }
+    };
+
+    parse_bool("liveEnabled", &mut prefs.live_enabled);
+    parse_bool("showKeyboard", &mut prefs.show_keyboard);
+    parse_bool("showHints", &mut prefs.show_hints);
+    parse_bool("alwaysOnTop", &mut prefs.always_on_top);
+
+    if let Some(val) = map.get("locale") {
+        if let Some(locale) = val.as_str().and_then(LocaleCode::from_code) {
+            prefs.locale = locale;
+        } else {
+            logger::warn("prefs", "ignoring invalid 'locale' value in prefs");
         }
     }
-    if let Some(kb) = map.get("keybindings").and_then(Value::as_object) {
-        prefs.keybindings.merge_json_map(kb);
+    if let Some(val) = map.get("theme") {
+        match val
+            .as_str()
+            .map(|s| s.trim().to_ascii_lowercase())
+            .as_deref()
+        {
+            Some("dark") => prefs.theme = ThemeMode::Dark,
+            Some("light") => prefs.theme = ThemeMode::Light,
+            _ => logger::warn("prefs", "ignoring invalid 'theme' value in prefs"),
+        }
+    }
+    if let Some(val) = map.get("keybindings") {
+        if let Some(kb) = val.as_object() {
+            prefs.keybindings.merge_json_map(kb);
+        } else {
+            logger::warn("prefs", "ignoring non-object 'keybindings' in prefs");
+        }
     }
 
     prefs
@@ -148,7 +174,9 @@ pub fn load_prefs() -> AppPrefs {
     prefs_path().map_or_else(AppPrefs::default, |path| load_prefs_from_path(&path))
 }
 
-/// Saves preferences atomically (write + rename where supported) to a specific path.
+static PREFS_TMP_NONCE: AtomicU64 = AtomicU64::new(0);
+
+/// Saves preferences atomically (write + rename with rollback backup on non-atomic filesystems).
 ///
 /// # Errors
 ///
@@ -159,13 +187,27 @@ pub fn save_prefs_to_path(path: &Path, prefs: &AppPrefs) -> Result<(), std::io::
     }
 
     let json = serde_json::to_string_pretty(prefs).map_err(std::io::Error::other)?;
-    let tmp_path = path.with_extension("json.tmp");
+    let nonce = PREFS_TMP_NONCE.fetch_add(1, Ordering::Relaxed);
+    let tmp_path = path.with_extension(format!("json.{nonce}.tmp"));
     fs::write(&tmp_path, json)?;
 
-    if let Err(_rename_err) = fs::rename(&tmp_path, path) {
-        // Fallback for filesystems where overwriting via rename requires removal first.
-        let _ = fs::remove_file(path);
-        fs::rename(&tmp_path, path)?;
+    if let Err(rename_err) = fs::rename(&tmp_path, path) {
+        if !path.exists() {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(rename_err);
+        }
+        // Fallback for filesystems where overwriting via rename requires moving the target first.
+        let bak_path = path.with_extension(format!("json.{nonce}.bak"));
+        if let Err(bak_err) = fs::rename(path, &bak_path) {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(bak_err);
+        }
+        if let Err(second_err) = fs::rename(&tmp_path, path) {
+            let _ = fs::rename(&bak_path, path);
+            let _ = fs::remove_file(&tmp_path);
+            return Err(second_err);
+        }
+        let _ = fs::remove_file(&bak_path);
     }
     Ok(())
 }
@@ -211,11 +253,19 @@ fn ensure_prefs_writer() -> Option<&'static Mutex<mpsc::Sender<PrefsWriteMsg>>> 
             }
         });
 
-    if spawned.is_ok() {
-        let _ = PREFS_TX.set(Mutex::new(tx));
-        return PREFS_TX.get();
+    match spawned {
+        Ok(_) => {
+            let _ = PREFS_TX.set(Mutex::new(tx));
+            PREFS_TX.get()
+        }
+        Err(err) => {
+            logger::warn(
+                "prefs",
+                &format!("failed to spawn prefs writer thread: {err}"),
+            );
+            None
+        }
     }
-    None
 }
 
 fn write_prefs_sync(prefs: &AppPrefs) {
@@ -236,9 +286,19 @@ fn write_prefs_sync(prefs: &AppPrefs) {
 /// coalescing rapid changes so UI toggles remain non-blocking.
 pub fn save_prefs(prefs: &AppPrefs) {
     if let Some(lock) = ensure_prefs_writer() {
-        if let Ok(tx) = lock.lock() {
-            if tx.send(PrefsWriteMsg::Save(prefs.clone())).is_ok() {
-                return;
+        match lock.lock() {
+            Ok(tx) => {
+                if let Err(err) = tx.send(PrefsWriteMsg::Save(prefs.clone())) {
+                    logger::warn(
+                        "prefs",
+                        &format!("prefs writer channel closed ({err}); saving synchronously"),
+                    );
+                } else {
+                    return;
+                }
+            }
+            Err(_) => {
+                logger::warn("prefs", "prefs writer mutex poisoned; saving synchronously");
             }
         }
     }
@@ -250,8 +310,8 @@ pub fn flush_prefs() {
     if let Some(lock) = PREFS_TX.get() {
         if let Ok(tx) = lock.lock() {
             let (ack_tx, ack_rx) = mpsc::sync_channel(1);
-            if tx.send(PrefsWriteMsg::Flush(ack_tx)).is_ok() {
-                let _ = ack_rx.recv();
+            if tx.send(PrefsWriteMsg::Flush(ack_tx)).is_err() || ack_rx.recv().is_err() {
+                logger::warn("prefs", "prefs writer exited before flush completed");
             }
         }
     }

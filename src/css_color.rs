@@ -106,8 +106,15 @@ fn parse_color_mix(inner: &str) -> Option<RgbaColor> {
         return None;
     }
 
-    let space = args.first()?.trim();
-    if !space.starts_with("in srgb") {
+    let mut space_tokens = args.first()?.split_whitespace();
+    if !matches!(
+        (
+            space_tokens.next(),
+            space_tokens.next(),
+            space_tokens.next()
+        ),
+        (Some("in"), Some("srgb"), None)
+    ) {
         return None;
     }
 
@@ -285,5 +292,14 @@ mod tests {
             Some(RgbaColor::rgba(0, 0, 0, 0))
         );
         assert_eq!(parse_css_color("url(https://evil.test)"), None);
+        assert_eq!(
+            parse_css_color("color-mix(in  srgb, #fff 50%, #000)"),
+            Some(RgbaColor::rgb(128, 128, 128))
+        );
+        assert_eq!(
+            parse_css_color("color-mix(in srgb-linear, #fff 50%, #000)"),
+            None
+        );
+        assert_eq!(parse_css_color("color-mix(in oklab, #fff 50%, #000)"), None);
     }
 }

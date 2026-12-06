@@ -16,6 +16,9 @@ use crate::ui::{CopyFeedback, Message};
 
 const LOGO_SVG: &[u8] = include_bytes!("../../assets/stroka-logo.svg");
 
+/// Logical square dimension (px) of icon-only titlebar and modal chrome buttons.
+pub const ICON_BUTTON_SIZE: f32 = 24.0;
+
 const PIN_SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12" fill="none" stroke="#FFFFFF" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M7.6 1.8L10.2 4.4L8.3 6.3L8.5 8.2L6.9 6.6L3.6 9.9L2.1 8.4L5.4 5.1L3.8 3.5L5.7 3.7L7.6 1.8Z"/></svg>"##;
 const MINIMIZE_SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12" fill="none" stroke="#FFFFFF" stroke-width="1.35" stroke-linecap="round"><path d="M2.5 6H9.5"/></svg>"##;
 const MAXIMIZE_SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12" fill="none" stroke="#FFFFFF" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="7" height="7" rx="1"/></svg>"##;
@@ -162,7 +165,7 @@ pub fn subtle_button<'a>(
     let text_accent = to_color(pal.text_accent);
     let text_muted = to_color(pal.text_muted);
 
-    let mut btn = button(text(label).size(13)).padding([5, 11]);
+    let mut btn = button(text(label).size(13).wrapping(text::Wrapping::None)).padding([5, 11]);
     if let Some(msg) = on_press {
         btn = btn.on_press(msg);
     }
@@ -213,7 +216,7 @@ pub fn primary_copy_button<'a>(
     let border_subtle = to_color(pal.border_subtle);
     let text_muted = to_color(pal.text_muted);
 
-    let mut btn = button(text(label).size(13)).padding([5, 13]);
+    let mut btn = button(text(label).size(13).wrapping(text::Wrapping::None)).padding([5, 13]);
     if enabled {
         btn = btn.on_press(Message::CopyText { hide_after: false });
     }
@@ -265,10 +268,10 @@ pub fn win_icon_button<'a>(
 
     button(
         container(tinted_icon(icon, 12.0, tint))
-            .width(Length::Fixed(24.0))
-            .height(Length::Fixed(24.0))
-            .center_x(Length::Fixed(24.0))
-            .center_y(Length::Fixed(24.0)),
+            .width(Length::Fixed(ICON_BUTTON_SIZE))
+            .height(Length::Fixed(ICON_BUTTON_SIZE))
+            .center_x(Length::Fixed(ICON_BUTTON_SIZE))
+            .center_y(Length::Fixed(ICON_BUTTON_SIZE)),
     )
     .padding(0)
     .on_press(msg)

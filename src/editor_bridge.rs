@@ -91,7 +91,7 @@ impl EditorState {
             let is_scroll = matches!(action, text_editor::Action::Scroll { .. });
             self.content.perform(action);
             if !is_scroll {
-                let (sel_start, sel_end) = capture_selection_range(&self.content);
+                let (sel_start, sel_end) = self.selection_range();
                 self.selected_chars = sel_end.saturating_sub(sel_start);
                 self.history.sync_current_selection(sel_start, sel_end);
             }
@@ -108,44 +108,133 @@ impl EditorState {
             _ => UserInputKind::Discrete,
         };
 
-        let (before_start, before_end) = capture_selection_range(&self.content);
-        self.history.capture_before_user_edit(EditorSnapshot {
-            value: self.prev_text.clone(),
-            selection_start: before_start,
-            selection_end: before_end,
-        });
+        let (before_start, before_end) = self.selection_range();
+        self.history
+            .sync_current_selection(before_start, before_end);
         self.can_undo_clear = false;
 
-        if let text_editor::Action::Edit(text_editor::Edit::Insert(ch)) = action {
-            let new_caret =
-                self.apply_incremental_insert(ch, live_enabled, before_start, before_end);
-            self.refresh_cached_metrics(new_caret, new_caret);
-            self.history.commit_user_edit(
-                EditorSnapshot {
-                    value: self.prev_text.clone(),
-                    selection_start: new_caret,
-                    selection_end: new_caret,
-                },
-                input_kind,
-                now_ms,
-            );
-            return;
+        match action {
+            text_editor::Action::Edit(text_editor::Edit::Insert(ch)) => {
+                let new_caret =
+                    self.apply_incremental_insert(ch, live_enabled, before_start, before_end);
+                self.history.commit_user_edit(
+                    &self.prev_text,
+                    new_caret,
+                    new_caret,
+                    input_kind,
+                    now_ms,
+                );
+                return;
+            }
+            text_editor::Action::Edit(text_editor::Edit::Backspace) => {
+                let new_caret = self.apply_incremental_backspace(before_start, before_end);
+                self.history.commit_user_edit(
+                    &self.prev_text,
+                    new_caret,
+                    new_caret,
+                    input_kind,
+                    now_ms,
+                );
+                return;
+            }
+            _ => {}
         }
 
         self.content.perform(action);
         self.prev_text = self.content.text();
 
-        let (sel_start, sel_end) = capture_selection_range(&self.content);
+        let (sel_start, sel_end) = self.selection_range();
         self.refresh_cached_metrics(sel_start, sel_end);
-        self.history.commit_user_edit(
-            EditorSnapshot {
-                value: self.prev_text.clone(),
-                selection_start: sel_start,
-                selection_end: sel_end,
-            },
-            input_kind,
-            now_ms,
+        self.history
+            .commit_user_edit(&self.prev_text, sel_start, sel_end, input_kind, now_ms);
+    }
+
+    fn selection_range(&self) -> (usize, usize) {
+        let cursor = self.content.cursor();
+        if cursor.selection.is_none()
+            && cursor.position.line + 1 >= self.content.line_count()
+            && self
+                .content
+                .line(cursor.position.line)
+                .is_some_and(|line| cursor.position.column >= line.text.len())
+        {
+            return (self.char_count, self.char_count);
+        }
+        capture_selection_range(&self.content)
+    }
+
+    fn char_offset_byte(&self, char_offset: usize) -> usize {
+        if char_offset == self.char_count {
+            self.prev_text.len()
+        } else {
+            char_offset_to_bytes(&self.prev_text, char_offset)
+        }
+    }
+
+    fn replace_prev_text_range(
+        &mut self,
+        cut_byte: usize,
+        end_byte: usize,
+        replacement: &str,
+        removed_chars: usize,
+        inserted_chars: usize,
+    ) {
+        let prev_non_ws = self.prev_text[..cut_byte]
+            .chars()
+            .next_back()
+            .is_some_and(|c| !c.is_whitespace());
+        let after_char_end = self.prev_text[end_byte..]
+            .chars()
+            .next()
+            .map_or(end_byte, |c| end_byte + c.len_utf8());
+        let old_local_words = count_word_starts_iter(
+            self.prev_text[cut_byte..after_char_end].chars(),
+            prev_non_ws,
         );
+        let new_local_words = count_word_starts_iter(
+            replacement
+                .chars()
+                .chain(self.prev_text[end_byte..after_char_end].chars()),
+            prev_non_ws,
+        );
+        let word_delta = isize::try_from(new_local_words).unwrap_or(0)
+            - isize::try_from(old_local_words).unwrap_or(0);
+        self.word_count = self.word_count.saturating_add_signed(word_delta);
+        self.char_count = self
+            .char_count
+            .saturating_sub(removed_chars)
+            .saturating_add(inserted_chars);
+        self.selected_chars = 0;
+
+        self.prev_text
+            .replace_range(cut_byte..end_byte, replacement);
+    }
+
+    fn apply_incremental_backspace(&mut self, before_start: usize, before_end: usize) -> usize {
+        self.content
+            .perform(text_editor::Action::Edit(text_editor::Edit::Backspace));
+
+        if before_start != before_end {
+            let start_byte = self.char_offset_byte(before_start);
+            let end_byte = self.char_offset_byte(before_end);
+            let removed_chars = before_end.saturating_sub(before_start);
+            self.replace_prev_text_range(start_byte, end_byte, "", removed_chars, 0);
+            return before_start;
+        }
+
+        if before_start == 0 {
+            self.selected_chars = 0;
+            return 0;
+        }
+
+        let end_byte = self.char_offset_byte(before_start);
+        let (cut_byte, removed_chars) = if self.prev_text[..end_byte].ends_with("\r\n") {
+            (end_byte - 2, 2)
+        } else {
+            (step_back_bytes(&self.prev_text, end_byte, 1), 1)
+        };
+        self.replace_prev_text_range(cut_byte, end_byte, "", removed_chars, 0);
+        before_start.saturating_sub(removed_chars)
     }
 
     fn apply_incremental_insert(
@@ -155,24 +244,22 @@ impl EditorState {
         before_start: usize,
         before_end: usize,
     ) -> usize {
-        let start_byte = if before_start == self.char_count {
-            self.prev_text.len()
-        } else {
-            char_offset_to_bytes(&self.prev_text, before_start)
-        };
+        let start_byte = self.char_offset_byte(before_start);
         let end_byte = if before_end == before_start {
             start_byte
-        } else if before_end == self.char_count {
-            self.prev_text.len()
         } else {
-            char_offset_to_bytes(&self.prev_text, before_end)
+            self.char_offset_byte(before_end)
         };
 
-        let (replace_back, replacement) = if live_enabled {
+        let mut single_buf = [0u8; 4];
+        let owned_rep;
+        let (replace_back, replacement): (usize, &str) = if live_enabled {
             let lookback_byte = step_back_bytes(&self.prev_text, start_byte, 3);
-            live_char_patch(&self.prev_text[lookback_byte..start_byte], ch)
+            let (back, rep) = live_char_patch(&self.prev_text[lookback_byte..start_byte], ch);
+            owned_rep = rep;
+            (back, owned_rep.as_str())
         } else {
-            (0, ch.to_string())
+            (0, ch.encode_utf8(&mut single_buf))
         };
 
         if before_start != before_end && replace_back > 0 {
@@ -193,15 +280,22 @@ impl EditorState {
             _ => {
                 self.content
                     .perform(text_editor::Action::Edit(text_editor::Edit::Paste(
-                        Arc::new(replacement.clone()),
+                        Arc::new(replacement.to_owned()),
                     )));
             }
         }
 
         let cut_byte = step_back_bytes(&self.prev_text, start_byte, replace_back);
+        let removed_chars =
+            replace_back.min(before_start) + before_end.saturating_sub(before_start);
         let inserted_chars = replacement.chars().count();
-        self.prev_text
-            .replace_range(cut_byte..end_byte, &replacement);
+        self.replace_prev_text_range(
+            cut_byte,
+            end_byte,
+            replacement,
+            removed_chars,
+            inserted_chars,
+        );
         before_start.saturating_sub(replace_back) + inserted_chars
     }
 
@@ -210,14 +304,17 @@ impl EditorState {
         let (sel_start, sel_end) = capture_selection_range(&self.content);
         self.history.sync_current_selection(sel_start, sel_end);
 
-        let chars: Vec<char> = self.prev_text.chars().collect();
-        let start = sel_start.min(chars.len());
-        let end = sel_end.min(chars.len());
+        let start = sel_start.min(self.char_count);
+        let end = sel_end.min(self.char_count).max(start);
+        let start_byte = char_offset_to_bytes(&self.prev_text, start);
+        let end_byte = char_offset_to_bytes(&self.prev_text, end);
 
-        let mut next = String::new();
-        next.extend(&chars[..start]);
+        let mut next = String::with_capacity(
+            self.prev_text.len().saturating_sub(end_byte - start_byte) + snippet.len(),
+        );
+        next.push_str(&self.prev_text[..start_byte]);
         next.push_str(snippet);
-        next.extend(&chars[end..]);
+        next.push_str(&self.prev_text[end_byte..]);
 
         let next_cursor = start + snippet.chars().count();
         self.commit_programmatic(next, next_cursor, false);
@@ -226,22 +323,28 @@ impl EditorState {
     /// Removes the active selection or the character immediately preceding the caret.
     pub fn virtual_backspace(&mut self) {
         let (sel_start, sel_end) = capture_selection_range(&self.content);
-        if sel_start != sel_end {
-            let chars: Vec<char> = self.prev_text.chars().collect();
-            let start = sel_start.min(chars.len());
-            let end = sel_end.min(chars.len());
-            let mut next = String::new();
-            next.extend(&chars[..start]);
-            next.extend(&chars[end..]);
-            self.commit_programmatic(next, start, false);
-        } else if sel_start > 0 {
-            let chars: Vec<char> = self.prev_text.chars().collect();
-            let pos = sel_start.min(chars.len());
-            let mut next = String::new();
-            next.extend(&chars[..pos - 1]);
-            next.extend(&chars[pos..]);
-            self.commit_programmatic(next, pos - 1, false);
-        }
+        let (cursor_chars, start_byte, end_byte) = if sel_start == sel_end {
+            let pos = sel_start.min(self.char_count);
+            if pos == 0 {
+                return;
+            }
+            let end_byte = char_offset_to_bytes(&self.prev_text, pos);
+            let start_byte = step_back_bytes(&self.prev_text, end_byte, 1);
+            (pos - 1, start_byte, end_byte)
+        } else {
+            let start = sel_start.min(self.char_count);
+            let end = sel_end.min(self.char_count).max(start);
+            (
+                start,
+                char_offset_to_bytes(&self.prev_text, start),
+                char_offset_to_bytes(&self.prev_text, end),
+            )
+        };
+        let mut next =
+            String::with_capacity(self.prev_text.len().saturating_sub(end_byte - start_byte));
+        next.push_str(&self.prev_text[..start_byte]);
+        next.push_str(&self.prev_text[end_byte..]);
+        self.commit_programmatic(next, cursor_chars, false);
     }
 
     /// Batch-converts the entire buffer from Latin to Cyrillic.
@@ -296,9 +399,9 @@ impl EditorState {
     pub fn move_caret_to_end(&mut self) {
         let cursor = self.content.cursor();
         let current_end = position_to_char_index(&self.content, cursor.position);
-        let total_chars = self.char_count;
-        if current_end != total_chars || cursor.selection.is_some() {
-            self.content = build_content(&self.prev_text, total_chars, total_chars);
+        if current_end != self.char_count || cursor.selection.is_some() {
+            self.content
+                .perform(text_editor::Action::Move(text_editor::Motion::DocumentEnd));
             self.selected_chars = 0;
         }
     }
@@ -328,12 +431,10 @@ impl EditorState {
     }
 }
 
-/// Counts whitespace-delimited words matching the JS word counter behavior.
-#[must_use]
-pub fn count_words(text: &str) -> usize {
+fn count_word_starts_iter(chars: impl Iterator<Item = char>, prev_non_ws: bool) -> usize {
     let mut words = 0usize;
-    let mut in_word = false;
-    for ch in text.chars() {
+    let mut in_word = prev_non_ws;
+    for ch in chars {
         if ch.is_whitespace() {
             in_word = false;
         } else if !in_word {
@@ -342,6 +443,20 @@ pub fn count_words(text: &str) -> usize {
         }
     }
     words
+}
+
+/// Counts whitespace-delimited words in the editor buffer.
+#[must_use]
+pub fn count_words(text: &str) -> usize {
+    count_word_starts_iter(text.chars(), false)
+}
+
+fn fast_char_count(s: &str) -> usize {
+    if s.is_ascii() {
+        s.len()
+    } else {
+        s.chars().count()
+    }
 }
 
 /// Converts a `text_editor::Position` (0-based line + UTF-8 byte column) into a global char index.
@@ -353,16 +468,16 @@ pub fn position_to_char_index(content: &text_editor::Content, pos: Position) -> 
     while let Some((idx, line)) = lines.next() {
         if idx == pos.line {
             let safe_col = clamp_utf8_boundary(&line.text, pos.column);
-            return total_chars + line.text[..safe_col].chars().count();
+            return total_chars + fast_char_count(&line.text[..safe_col]);
         }
-        total_chars += line.text.chars().count();
+        total_chars += fast_char_count(&line.text);
         if lines.peek().is_some() {
             let ending = if line.ending == text_editor::LineEnding::None {
                 text_editor::LineEnding::default().as_str()
             } else {
                 line.ending.as_str()
             };
-            total_chars += ending.chars().count();
+            total_chars += fast_char_count(ending);
         }
     }
 
@@ -608,9 +723,204 @@ mod tests {
             false,
             10,
         );
+        editor.handle_action(
+            text_editor::Action::Select(text_editor::Motion::Right),
+            false,
+            10,
+        );
         assert!(!editor.is_caret_on_last_line());
+        assert_eq!(editor.selected_chars(), 1);
 
         editor.move_caret_to_end();
         assert!(editor.is_caret_on_last_line());
+        assert_eq!(editor.selected_chars(), 0);
+        assert_eq!(caret_char_index(editor.content()), editor.char_count());
+    }
+
+    #[test]
+    fn incremental_metrics_match_full_recount_across_edits_and_backward_selection() {
+        let mut editor = EditorState::new(100);
+        let mut t = 100u64;
+        let assert_metrics = |ed: &EditorState| {
+            assert_eq!(ed.char_count(), ed.text().chars().count());
+            assert_eq!(ed.word_count(), count_words(ed.text()));
+        };
+
+        // Live words with spaces, digraphs, and word merging/splitting.
+        for ch in "privet mir ".chars() {
+            editor.handle_action(
+                text_editor::Action::Edit(text_editor::Edit::Insert(ch)),
+                true,
+                t,
+            );
+            assert_metrics(&editor);
+            t += 20;
+        }
+        assert_eq!(editor.text(), "привет мир ");
+
+        // Select space backwards (`мир` <- ` `) and replace with 'x' in Latin mode to merge words.
+        editor.handle_action(
+            text_editor::Action::Move(text_editor::Motion::DocumentStart),
+            false,
+            t,
+        );
+        for _ in 0..7 {
+            editor.handle_action(
+                text_editor::Action::Move(text_editor::Motion::Right),
+                false,
+                t,
+            );
+        }
+        editor.handle_action(
+            text_editor::Action::Select(text_editor::Motion::Left),
+            false,
+            t,
+        );
+        editor.handle_action(
+            text_editor::Action::Edit(text_editor::Edit::Insert('x')),
+            false,
+            t,
+        );
+        assert_eq!(editor.text(), "приветxмир ");
+        assert_metrics(&editor);
+        assert_eq!(editor.word_count(), 1);
+
+        // Select `'x'` backwards and replace with `' '` to split words again.
+        editor.handle_action(
+            text_editor::Action::Select(text_editor::Motion::Left),
+            false,
+            t,
+        );
+        editor.handle_action(
+            text_editor::Action::Edit(text_editor::Edit::Insert(' ')),
+            true,
+            t,
+        );
+        assert_eq!(editor.text(), "привет мир ");
+        assert_metrics(&editor);
+        assert_eq!(editor.word_count(), 2);
+    }
+
+    #[test]
+    fn backward_selection_digraph_overwrite_and_paste_and_enter_behave_consistently() {
+        let mut editor = EditorState::new(100);
+        editor.insert_snippet("смир");
+
+        // Backward selection (`с[мир]` with caret at 1, anchor at 4) + live 'h' -> "ш".
+        for _ in 0..3 {
+            editor.handle_action(
+                text_editor::Action::Select(text_editor::Motion::Left),
+                true,
+                100,
+            );
+        }
+        assert_eq!(editor.selected_chars(), 3);
+        editor.handle_action(
+            text_editor::Action::Edit(text_editor::Edit::Insert('h')),
+            true,
+            120,
+        );
+        assert_eq!(editor.text(), "ш");
+        assert_eq!(editor.content().text(), "ш");
+        assert_eq!(editor.char_count(), 1);
+        assert_eq!(editor.word_count(), 1);
+
+        editor.undo();
+        assert_eq!(editor.text(), "смир");
+        assert_eq!(editor.content().text(), "смир");
+
+        // Discrete paste preserves raw Latin even when live_enabled is true and forms its own undo step.
+        editor.move_caret_to_end();
+        editor.handle_action(
+            text_editor::Action::Edit(text_editor::Edit::Paste(Arc::new(" privet".to_owned()))),
+            true,
+            140,
+        );
+        assert_eq!(editor.text(), "смир privet");
+        assert_eq!(editor.char_count(), 11);
+        assert_eq!(editor.word_count(), 2);
+
+        // Edit::Enter inserts a newline, updates counts, and creates a clean undo step.
+        editor.handle_action(
+            text_editor::Action::Edit(text_editor::Edit::Enter),
+            true,
+            160,
+        );
+        editor.handle_action(
+            text_editor::Action::Edit(text_editor::Edit::Insert('a')),
+            true,
+            180,
+        );
+        assert_eq!(editor.text(), "смир privet\nа");
+        assert_eq!(editor.char_count(), 13);
+        assert_eq!(editor.word_count(), 3);
+
+        editor.undo();
+        assert_eq!(editor.text(), "смир privet\n");
+        editor.undo();
+        assert_eq!(editor.text(), "смир privet");
+        editor.undo();
+        assert_eq!(editor.text(), "смир");
+    }
+
+    #[test]
+    fn incremental_backspace_matches_content_across_caret_positions_and_selections() {
+        let mut editor = EditorState::new(100);
+
+        // Backspace on empty buffer is a safe no-op.
+        editor.handle_action(
+            text_editor::Action::Edit(text_editor::Edit::Backspace),
+            true,
+            10,
+        );
+        assert_eq!(editor.text(), "");
+        assert_eq!(editor.char_count(), 0);
+        assert_eq!(editor.word_count(), 0);
+
+        editor.insert_snippet("привет\nмир");
+        // Backspace at end deletes 'р', matching iced Content and updating metrics.
+        editor.handle_action(
+            text_editor::Action::Edit(text_editor::Edit::Backspace),
+            true,
+            30,
+        );
+        assert_eq!(editor.text(), editor.content().text());
+        assert_eq!(editor.text(), "привет\nми");
+        assert_eq!(editor.char_count(), 9);
+        assert_eq!(editor.word_count(), 2);
+
+        // Backspace across newline joins lines and updates word count.
+        for _ in 0..3 {
+            editor.handle_action(
+                text_editor::Action::Edit(text_editor::Edit::Backspace),
+                true,
+                50,
+            );
+        }
+        assert_eq!(editor.text(), editor.content().text());
+        assert_eq!(editor.text(), "привет");
+        assert_eq!(editor.char_count(), 6);
+        assert_eq!(editor.word_count(), 1);
+
+        // Backspace over active selection removes selected range.
+        editor.handle_action(
+            text_editor::Action::Select(text_editor::Motion::Left),
+            true,
+            70,
+        );
+        editor.handle_action(
+            text_editor::Action::Select(text_editor::Motion::Left),
+            true,
+            80,
+        );
+        editor.handle_action(
+            text_editor::Action::Edit(text_editor::Edit::Backspace),
+            true,
+            90,
+        );
+        assert_eq!(editor.text(), editor.content().text());
+        assert_eq!(editor.text(), "прив");
+        assert_eq!(editor.char_count(), 4);
+        assert_eq!(editor.word_count(), 1);
     }
 }
