@@ -400,13 +400,14 @@ mod tests {
     fn embedded_locales_parse_cleanly() -> TestResult {
         for locale in SUPPORTED_LOCALES {
             let parsed = parse_embedded_locale(locale)?;
-            assert!(!parsed.app.name.is_empty());
-            assert!(!parsed.actions.copy.is_empty());
-            assert!(!parsed.footer.stats.is_empty());
-            assert!(!parsed.menu.keybindings.is_empty());
-            assert!(!parsed.menu.about.is_empty());
-            assert!(!parsed.about.title.is_empty());
-            assert!(!parsed.about.description.is_empty());
+            assert_ne!(parsed.app.name, "");
+            assert_ne!(parsed.actions.copy, "");
+            assert_ne!(parsed.footer.stats, "");
+            assert_ne!(parsed.menu.autostart, "");
+            assert_ne!(parsed.menu.keybindings, "");
+            assert_ne!(parsed.menu.about, "");
+            assert_ne!(parsed.about.title, "");
+            assert_ne!(parsed.about.description, "");
         }
         Ok(())
     }
