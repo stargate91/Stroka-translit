@@ -3,19 +3,7 @@
     "name": "Stroka",
     "subtitle": "Строка",
     "documentTitle": "Stroka · Строка",
-    "hotkeyBadge": "Ctrl+Alt+T",
-    "hotkeyAria": "Горячие клавиши",
     "hotkeyUnavailable": "Горячая клавиша {{hotkey}} занята другим приложением"
-  },
-  "window": {
-    "pinAria": "Поверх всех окон",
-    "themeLightAria": "Светлая тема",
-    "themeDarkAria": "Тёмная тема",
-    "minimizeAria": "Свернуть",
-    "maximizeAria": "Развернуть окно",
-    "restoreAria": "Восстановить окно",
-    "closeAria": "Скрыть окно",
-    "languageAria": "Язык интерфейса"
   },
   "tray": {
     "tooltip": "Stroka · Строка ({{hotkey}})",
@@ -24,7 +12,6 @@
   },
   "shortcuts": {
     "title": "Горячие клавиши",
-    "closeAria": "Закрыть список клавиш",
     "globalToggle": "Открыть / скрыть из любого окна",
     "switchMode": "Режим Русский / Латиница",
     "copyHide": "Скопировать и скрыть",
@@ -38,14 +25,10 @@
     "errConflict": "Эта комбинация уже назначена другому действию"
   },
   "toolbar": {
-    "modeAria": "Режим ввода",
     "modeRussian": "Русский",
     "modeLatin": "Латиница",
     "mapLabel": "Справка",
-    "mapAria": "Таблица раскладки",
-    "insertHintAria": "Вставить {{char}}",
-    "keysLabel": "Клавиатура",
-    "keysAria": "Экранная клавиатура"
+    "keysLabel": "Клавиатура"
   },
   "editor": {
     "placeholder": "Пишите по-русски латинскими клавишами (напр. privet, spasibo)…"

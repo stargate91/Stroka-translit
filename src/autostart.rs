@@ -4,6 +4,8 @@
 
 use std::path::Path;
 
+use crate::logger;
+
 /// CLI flag passed when launched automatically at user login so Stroka starts silently in the tray.
 pub const MINIMIZED_ARG: &str = "--minimized";
 
@@ -41,11 +43,23 @@ pub fn format_linux_desktop_entry(exe: &Path) -> String {
     )
 }
 
+#[cfg(any(target_os = "windows", test))]
+fn resolve_reg_exe_path(system_root: Option<&std::ffi::OsStr>) -> std::path::PathBuf {
+    let root = system_root.filter(|v| !v.is_empty()).map_or_else(
+        || std::path::PathBuf::from(r"C:\Windows"),
+        std::path::PathBuf::from,
+    );
+    root.join("System32").join("reg.exe")
+}
+
 #[cfg(target_os = "windows")]
 fn silent_reg_command() -> std::process::Command {
     use std::os::windows::process::CommandExt;
 
-    let mut cmd = std::process::Command::new("reg");
+    let root = std::env::var_os("SystemRoot")
+        .filter(|v| !v.is_empty())
+        .or_else(|| std::env::var_os("WINDIR").filter(|v| !v.is_empty()));
+    let mut cmd = std::process::Command::new(resolve_reg_exe_path(root.as_deref()));
     cmd.creation_flags(CREATE_NO_WINDOW);
     cmd
 }
@@ -55,20 +69,36 @@ fn silent_reg_command() -> std::process::Command {
 pub fn is_enabled() -> bool {
     #[cfg(target_os = "windows")]
     {
-        silent_reg_command()
+        match silent_reg_command()
             .args(["query", WIN_RUN_KEY, "/v", WIN_VALUE_NAME])
             .output()
-            .is_ok_and(|out| out.status.success())
+        {
+            Ok(out) => out.status.success(),
+            Err(err) => {
+                logger::warn(
+                    "autostart",
+                    &format!("failed to query Windows Run registry key: {err}"),
+                );
+                false
+            }
+        }
     }
     #[cfg(not(target_os = "windows"))]
     {
         let Some(path) = linux_desktop_path() else {
             return false;
         };
-        let Ok(raw) = std::fs::read_to_string(path) else {
-            return false;
-        };
-        is_desktop_entry_active(&raw)
+        match std::fs::read_to_string(&path) {
+            Ok(raw) => is_desktop_entry_active(&raw),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => false,
+            Err(err) => {
+                logger::warn(
+                    "autostart",
+                    &format!("failed to read {}: {err}", path.display()),
+                );
+                false
+            }
+        }
     }
 }
 
@@ -120,8 +150,10 @@ pub fn set_enabled(enable: bool) -> Result<(), String> {
         let path = linux_desktop_path()
             .ok_or_else(|| "could not resolve XDG autostart directory".to_owned())?;
         if enable {
-            let exe = std::env::current_exe()
+            let current_exe = std::env::current_exe()
                 .map_err(|err| format!("failed to locate stroka executable: {err}"))?;
+            let exe =
+                resolve_linux_autostart_exe(std::env::var_os("APPIMAGE").as_deref(), current_exe);
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent)
                     .map_err(|err| format!("failed to create autostart dir: {err}"))?;
@@ -134,6 +166,16 @@ pub fn set_enabled(enable: bool) -> Result<(), String> {
         }
         Ok(())
     }
+}
+
+#[cfg(any(not(target_os = "windows"), test))]
+fn resolve_linux_autostart_exe(
+    appimage_env: Option<&std::ffi::OsStr>,
+    current_exe: std::path::PathBuf,
+) -> std::path::PathBuf {
+    appimage_env
+        .filter(|v| !v.is_empty())
+        .map_or(current_exe, std::path::PathBuf::from)
 }
 
 #[cfg(any(not(target_os = "windows"), test))]
@@ -204,5 +246,41 @@ mod tests {
         assert!(!is_desktop_entry_active(
             "[Desktop Entry]\nExec=stroka\nHidden=true\n"
         ));
+    }
+
+    #[test]
+    fn resolves_system_reg_exe_from_system_root_with_fallback() {
+        assert_eq!(
+            resolve_reg_exe_path(Some(std::ffi::OsStr::new(r"D:\Windows"))),
+            Path::new(r"D:\Windows").join("System32").join("reg.exe")
+        );
+        assert_eq!(
+            resolve_reg_exe_path(Some(std::ffi::OsStr::new(""))),
+            Path::new(r"C:\Windows").join("System32").join("reg.exe")
+        );
+        assert_eq!(
+            resolve_reg_exe_path(None),
+            Path::new(r"C:\Windows").join("System32").join("reg.exe")
+        );
+    }
+
+    #[test]
+    fn prefers_appimage_env_path_for_linux_autostart() {
+        let mount_exe = std::path::PathBuf::from("/tmp/.mount_Stroka123/usr/bin/stroka");
+        assert_eq!(
+            resolve_linux_autostart_exe(
+                Some(std::ffi::OsStr::new("/home/user/Apps/Stroka.AppImage")),
+                mount_exe.clone()
+            ),
+            Path::new("/home/user/Apps/Stroka.AppImage")
+        );
+        assert_eq!(
+            resolve_linux_autostart_exe(Some(std::ffi::OsStr::new("")), mount_exe.clone()),
+            mount_exe
+        );
+        assert_eq!(
+            resolve_linux_autostart_exe(None, mount_exe.clone()),
+            mount_exe
+        );
     }
 }

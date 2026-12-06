@@ -2,36 +2,37 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 use iced::widget::{operation, scrollable};
 use iced::{event, keyboard, mouse, window, Element, Point, Size, Subscription, Task, Theme};
 
 use stroka::autostart;
 use stroka::desktop::{
-    copy_to_clipboard, desktop_event_subscription, load_window_icon, DesktopController,
-    DesktopEvent,
+    copy_to_clipboard, desktop_event_subscription, dispatch_desktop_event, load_window_icon,
+    DesktopController, DesktopEvent,
 };
 use stroka::editor_bridge::EditorState;
 use stroka::i18n::dict;
 use stroka::keybindings::{
-    is_potential_shortcut, is_undo_redo_shortcut, BindingError, KeybindingsConfig, ShortcutAction,
-    ShortcutBinding,
+    is_potential_shortcut, is_undo_redo_shortcut, BindingError, BindingKey, KeybindingsConfig,
+    ShortcutAction, ShortcutBinding,
 };
 use stroka::logger;
-use stroka::prefs::{config_dir, flush_prefs, load_prefs, save_prefs, AppPrefs, ThemeMode};
+use stroka::prefs::{config_dir, flush_prefs, load_prefs, AppPrefs, ThemeMode};
+use stroka::single_instance::{acquire_single_instance, SingleInstanceStatus};
 use stroka::theme::{load_palette, theme_watch_subscription, ThemePalette};
 use stroka::ui::{self, ActiveOverlay, CopyFeedback, Message, ViewModel};
 
 const DEFAULT_WINDOW_WIDTH: f32 = 600.0;
 const DEFAULT_WINDOW_HEIGHT: f32 = 450.0;
-const MIN_WINDOW_WIDTH: f32 = 480.0;
-const MIN_WINDOW_HEIGHT: f32 = 320.0;
 const HISTORY_CAPACITY: usize = 100;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum WindowVisibility {
     Visible,
+    Minimized,
     Hidden,
 }
 
@@ -39,11 +40,20 @@ enum WindowVisibility {
 enum AutostartState {
     Enabled,
     Disabled,
+    Updating { previous_enabled: bool },
 }
 
 impl AutostartState {
     const fn is_enabled(self) -> bool {
-        matches!(self, Self::Enabled)
+        match self {
+            Self::Enabled => true,
+            Self::Disabled => false,
+            Self::Updating { previous_enabled } => previous_enabled,
+        }
+    }
+
+    const fn is_pending(self) -> bool {
+        matches!(self, Self::Updating { .. })
     }
 
     const fn from_bool(enabled: bool) -> Self {
@@ -69,6 +79,7 @@ struct StrokaApp {
     editor_id: iced::widget::Id,
     editor_scroll_id: iced::widget::Id,
     visibility: WindowVisibility,
+    window_size: Size,
     maximized: bool,
     maximized_check_pending: bool,
     prefs: AppPrefs,
@@ -80,6 +91,7 @@ struct StrokaApp {
     overlay: ActiveOverlay,
     desktop: Option<DesktopController>,
     autostart: AutostartState,
+    autostart_generation: u64,
     titlebar_drag: TitlebarDragState,
     titlebar_cursor: Option<Point>,
     recording_shortcut: Option<ShortcutAction>,
@@ -95,15 +107,27 @@ impl StrokaApp {
                     "startup",
                     &format!("Stroka started; rotating log at {}", log_path.display()),
                 );
+            } else {
+                eprintln!("[stroka] Failed to initialize rotating file logger");
             }
+        } else {
+            eprintln!("[stroka] Could not resolve config directory; file logging disabled");
         }
 
         let prefs = load_prefs();
         let theme_res = load_palette(prefs.theme);
+        if theme_res.applied_tokens > 0 {
+            logger::info(
+                "theme",
+                &format!(
+                    "Applied {} custom theme token(s) at startup",
+                    theme_res.applied_tokens
+                ),
+            );
+        }
         let editor_id = iced::widget::Id::unique();
         let editor_scroll_id = iced::widget::Id::unique();
         let start_hidden = autostart::should_start_minimized(std::env::args());
-        let autostart = AutostartState::from_bool(autostart::is_enabled());
 
         let level = if prefs.always_on_top {
             window::Level::AlwaysOnTop
@@ -111,10 +135,16 @@ impl StrokaApp {
             window::Level::Normal
         };
 
+        let min_size = ui::min_window_size(prefs.show_hints, prefs.show_keyboard);
+        let initial_size = Size::new(
+            DEFAULT_WINDOW_WIDTH.max(min_size.width),
+            DEFAULT_WINDOW_HEIGHT.max(min_size.height),
+        );
+
         #[cfg_attr(not(target_os = "windows"), allow(unused_mut))]
         let mut settings = window::Settings {
-            size: Size::new(DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT),
-            min_size: Some(Size::new(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)),
+            size: initial_size,
+            min_size: Some(min_size),
             position: window::Position::Centered,
             visible: !start_hidden,
             resizable: true,
@@ -143,6 +173,7 @@ impl StrokaApp {
             } else {
                 WindowVisibility::Visible
             },
+            window_size: initial_size,
             maximized: false,
             maximized_check_pending: false,
             prefs,
@@ -153,7 +184,8 @@ impl StrokaApp {
             feedback_nonce: 0,
             overlay: ActiveOverlay::None,
             desktop: None,
-            autostart,
+            autostart: AutostartState::Disabled,
+            autostart_generation: 0,
             titlebar_drag: TitlebarDragState::Idle,
             titlebar_cursor: None,
             recording_shortcut: None,
@@ -161,11 +193,19 @@ impl StrokaApp {
         };
 
         let open_mapped = open_task.map(Message::WindowOpened);
+        let initial_autostart_check = check_autostart_task(0);
         if start_hidden {
             logger::info("startup", "Started minimized in tray (--minimized)");
-            (app, open_mapped)
+            (app, Task::batch([open_mapped, initial_autostart_check]))
         } else {
-            (app, Task::batch([open_mapped, operation::focus(editor_id)]))
+            (
+                app,
+                Task::batch([
+                    open_mapped,
+                    operation::focus(editor_id),
+                    initial_autostart_check,
+                ]),
+            )
         }
     }
 
@@ -185,6 +225,8 @@ impl StrokaApp {
             Message::WindowOpened(_)
             | Message::WindowResized(..)
             | Message::MaximizedChecked(_)
+            | Message::MinimizedChecked(_)
+            | Message::ToggleCheckedMinimized(_)
             | Message::WindowCloseRequested(_)
             | Message::HideWindow
             | Message::MinimizeWindow
@@ -198,6 +240,8 @@ impl StrokaApp {
             | Message::ToggleTheme
             | Message::ToggleAlwaysOnTop
             | Message::ToggleAutostart
+            | Message::AutostartStatusLoaded(..)
+            | Message::AutostartToggled(_)
             | Message::ToggleAppMenu
             | Message::OpenKeybindings
             | Message::OpenAbout
@@ -216,8 +260,6 @@ impl StrokaApp {
             | Message::ConvertToLatin
             | Message::ClearEditor
             | Message::UndoClear
-            | Message::Undo
-            | Message::Redo
             | Message::CopyText { .. }
             | Message::ClearCopyFeedback(_) => self.update_editor_action(message),
             Message::ShortcutKeyPressed {
@@ -304,14 +346,6 @@ impl StrokaApp {
                 self.editor.undo_clear();
                 operation::focus(self.editor_id.clone())
             }
-            Message::Undo => {
-                self.editor.undo();
-                operation::focus(self.editor_id.clone())
-            }
-            Message::Redo => {
-                self.editor.redo();
-                operation::focus(self.editor_id.clone())
-            }
             Message::CopyText { hide_after } => self.handle_copy(hide_after),
             Message::ClearCopyFeedback(nonce) => {
                 if nonce == self.feedback_nonce {
@@ -339,21 +373,45 @@ impl StrokaApp {
                     Task::none()
                 }
             }
-            Message::WindowResized(id, _size) => {
-                if self.maximized_check_pending {
-                    return Task::none();
+            Message::WindowResized(id, size) => {
+                let valid_size = size.width > 0.0 && size.height > 0.0;
+                if valid_size {
+                    self.window_size = size;
                 }
-                self.maximized_check_pending = true;
-                window::is_maximized(id).map(Message::MaximizedChecked)
+                let mut tasks = Vec::new();
+                if self.visibility == WindowVisibility::Minimized {
+                    tasks.push(window::is_minimized(id).map(Message::MinimizedChecked));
+                }
+                if valid_size && !self.maximized_check_pending {
+                    self.maximized_check_pending = true;
+                    tasks.push(window::is_maximized(id).map(Message::MaximizedChecked));
+                }
+                Task::batch(tasks)
             }
             Message::MaximizedChecked(maximized) => {
                 self.maximized_check_pending = false;
                 self.maximized = maximized;
                 Task::none()
             }
+            Message::MinimizedChecked(os_minimized) => {
+                if self.visibility == WindowVisibility::Minimized && os_minimized == Some(false) {
+                    self.visibility = WindowVisibility::Visible;
+                }
+                Task::none()
+            }
+            Message::ToggleCheckedMinimized(os_minimized) => {
+                if self.visibility != WindowVisibility::Visible || os_minimized == Some(true) {
+                    self.show_and_focus_window()
+                } else {
+                    self.hide_window()
+                }
+            }
             Message::WindowCloseRequested(id) if id == self.window_id => self.hide_window(),
             Message::HideWindow => self.hide_window(),
-            Message::MinimizeWindow => window::minimize(self.window_id, true),
+            Message::MinimizeWindow => {
+                self.visibility = WindowVisibility::Minimized;
+                window::minimize(self.window_id, true)
+            }
             Message::ToggleMaximize => {
                 self.titlebar_drag = TitlebarDragState::Idle;
                 Task::batch([
@@ -361,52 +419,26 @@ impl StrokaApp {
                     window::is_maximized(self.window_id).map(Message::MaximizedChecked),
                 ])
             }
-            Message::TitlebarPressed => {
-                self.titlebar_drag = TitlebarDragState::Pressed {
-                    origin: self.titlebar_cursor,
-                };
-                Task::none()
-            }
-            Message::TitlebarMoved(pos) => {
-                self.titlebar_cursor = Some(pos);
-                if let TitlebarDragState::Pressed { origin } = &mut self.titlebar_drag {
-                    match origin {
-                        Some(start)
-                            if ui::exceeds_drag_threshold(
-                                *start,
-                                pos,
-                                ui::TITLEBAR_DRAG_THRESHOLD_PX,
-                            ) =>
-                        {
-                            self.titlebar_drag = TitlebarDragState::Idle;
-                            return window::drag(self.window_id);
-                        }
-                        None => {
-                            *origin = Some(pos);
-                        }
-                        Some(_) => {}
-                    }
-                }
-                Task::none()
-            }
-            Message::TitlebarReleased => {
-                self.titlebar_drag = TitlebarDragState::Idle;
-                Task::none()
+            Message::TitlebarPressed | Message::TitlebarMoved(_) | Message::TitlebarReleased => {
+                self.update_titlebar_drag(message)
             }
             Message::ResizeDrag(direction) => {
                 self.titlebar_drag = TitlebarDragState::Idle;
                 window::drag_resize(self.window_id, direction)
             }
-            Message::Desktop(DesktopEvent::ToggleWindow) => {
-                if self.visibility == WindowVisibility::Visible {
-                    self.hide_window()
-                } else {
+            Message::Desktop(DesktopEvent::ToggleWindow) => match self.visibility {
+                WindowVisibility::Hidden | WindowVisibility::Minimized => {
                     self.show_and_focus_window()
                 }
-            }
+                WindowVisibility::Visible => {
+                    window::is_minimized(self.window_id).map(Message::ToggleCheckedMinimized)
+                }
+            },
+            Message::Desktop(DesktopEvent::ShowWindow) => self.show_and_focus_window(),
             Message::Desktop(DesktopEvent::Quit) => {
                 logger::info("tray", "Quit requested from tray menu");
                 flush_prefs();
+                logger::flush();
                 iced::exit()
             }
             _ => Task::none(),
@@ -416,39 +448,42 @@ impl StrokaApp {
     fn update_prefs_and_overlays(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::ThemeFileChanged => {
-                self.palette = load_palette(self.prefs.theme).palette;
+                let res = load_palette(self.prefs.theme);
+                self.palette = res.palette;
+                logger::info(
+                    "theme",
+                    &format!("Reloaded theme.css ({} token(s))", res.applied_tokens),
+                );
                 Task::none()
             }
             Message::ToggleTheme => {
                 self.prefs.theme = self.prefs.theme.toggled();
                 self.palette = load_palette(self.prefs.theme).palette;
-                save_prefs(&self.prefs);
-                logger::info(
-                    "prefs",
-                    &format!(
-                        "Theme switched to {}",
-                        match self.prefs.theme {
-                            ThemeMode::Dark => "dark",
-                            ThemeMode::Light => "light",
-                        }
-                    ),
-                );
+                self.persist_prefs();
+                let mode = if self.prefs.theme == ThemeMode::Dark {
+                    "dark"
+                } else {
+                    "light"
+                };
+                logger::info("prefs", &format!("Theme switched to {mode}"));
                 Task::none()
             }
-            Message::ToggleAlwaysOnTop => {
-                self.prefs.always_on_top = !self.prefs.always_on_top;
-                save_prefs(&self.prefs);
-                let level = if self.prefs.always_on_top {
-                    window::Level::AlwaysOnTop
-                } else {
-                    window::Level::Normal
-                };
-                window::set_level(self.window_id, level)
-            }
+            Message::ToggleAlwaysOnTop => self.handle_toggle_always_on_top(),
             Message::ToggleAutostart => self.handle_toggle_autostart(),
+            Message::AutostartStatusLoaded(generation, enabled) => {
+                if generation == self.autostart_generation {
+                    self.autostart = AutostartState::from_bool(enabled);
+                }
+                Task::none()
+            }
+            Message::AutostartToggled(result) => self.handle_autostart_toggled(result),
             Message::ToggleAppMenu => {
-                self.autostart = AutostartState::from_bool(autostart::is_enabled());
-                self.toggle_overlay(ActiveOverlay::AppMenu)
+                let toggle_task = self.toggle_overlay(ActiveOverlay::AppMenu);
+                if self.overlay == ActiveOverlay::AppMenu && !self.autostart.is_pending() {
+                    Task::batch([toggle_task, check_autostart_task(self.autostart_generation)])
+                } else {
+                    toggle_task
+                }
             }
             Message::OpenKeybindings => {
                 self.set_overlay(ActiveOverlay::ShortcutsModal);
@@ -463,7 +498,7 @@ impl StrokaApp {
                 self.set_overlay(ActiveOverlay::None);
                 if locale != self.prefs.locale {
                     self.prefs.locale = locale;
-                    save_prefs(&self.prefs);
+                    self.persist_prefs();
                     if let Some(desktop) = &self.desktop {
                         desktop.sync_locale(locale, self.prefs.keybindings.global_toggle);
                     }
@@ -478,7 +513,7 @@ impl StrokaApp {
             Message::SetLiveMode(live) => {
                 if self.prefs.live_enabled != live {
                     self.prefs.live_enabled = live;
-                    save_prefs(&self.prefs);
+                    self.persist_prefs();
                     logger::info(
                         "prefs",
                         &format!(
@@ -489,18 +524,43 @@ impl StrokaApp {
                 }
                 operation::focus(self.editor_id.clone())
             }
-            Message::ToggleHints => {
-                self.prefs.show_hints = !self.prefs.show_hints;
-                save_prefs(&self.prefs);
-                operation::focus(self.editor_id.clone())
-            }
-            Message::ToggleKeyboard => {
-                self.prefs.show_keyboard = !self.prefs.show_keyboard;
-                save_prefs(&self.prefs);
-                operation::focus(self.editor_id.clone())
-            }
+            Message::ToggleHints => self.toggle_panel(false),
+            Message::ToggleKeyboard => self.toggle_panel(true),
             _ => Task::none(),
         }
+    }
+
+    fn handle_toggle_always_on_top(&mut self) -> Task<Message> {
+        self.prefs.always_on_top = !self.prefs.always_on_top;
+        self.persist_prefs();
+        logger::info(
+            "window",
+            if self.prefs.always_on_top {
+                "Always on top enabled"
+            } else {
+                "Always on top disabled"
+            },
+        );
+        let level = if self.prefs.always_on_top {
+            window::Level::AlwaysOnTop
+        } else {
+            window::Level::Normal
+        };
+        window::set_level(self.window_id, level)
+    }
+
+    fn toggle_panel(&mut self, keyboard: bool) -> Task<Message> {
+        let (label, visible) = if keyboard {
+            self.prefs.show_keyboard = !self.prefs.show_keyboard;
+            ("Virtual keyboard", self.prefs.show_keyboard)
+        } else {
+            self.prefs.show_hints = !self.prefs.show_hints;
+            ("Guide panel", self.prefs.show_hints)
+        };
+        self.persist_prefs();
+        let state = if visible { "shown" } else { "hidden" };
+        logger::debug("ui", &format!("{label} {state}"));
+        self.sync_window_min_size_and_focus()
     }
 
     fn handle_copy(&mut self, hide_after: bool) -> Task<Message> {
@@ -516,7 +576,12 @@ impl StrokaApp {
         self.feedback_nonce = self.feedback_nonce.wrapping_add(1);
         let nonce = self.feedback_nonce;
 
-        if let Err(err) = copy_to_clipboard(content) {
+        let copy_result = self
+            .desktop
+            .as_mut()
+            .map_or_else(|| copy_to_clipboard(content), |d| d.copy_text(content));
+
+        if let Err(err) = copy_result {
             logger::error(
                 "editor",
                 &format!("Failed to copy text to clipboard: {err}"),
@@ -547,11 +612,62 @@ impl StrokaApp {
         }
     }
 
+    fn update_titlebar_drag(&mut self, message: Message) -> Task<Message> {
+        match message {
+            Message::TitlebarPressed => {
+                self.titlebar_drag = TitlebarDragState::Pressed {
+                    origin: self.titlebar_cursor,
+                };
+                Task::none()
+            }
+            Message::TitlebarMoved(pos) => {
+                self.titlebar_cursor = Some(pos);
+                if let TitlebarDragState::Pressed { origin } = &mut self.titlebar_drag {
+                    match origin {
+                        Some(start)
+                            if ui::exceeds_drag_threshold(
+                                *start,
+                                pos,
+                                ui::TITLEBAR_DRAG_THRESHOLD_PX,
+                            ) =>
+                        {
+                            self.titlebar_drag = TitlebarDragState::Idle;
+                            self.titlebar_cursor = None;
+                            return window::drag(self.window_id);
+                        }
+                        None => {
+                            *origin = Some(pos);
+                        }
+                        Some(_) => {}
+                    }
+                }
+                Task::none()
+            }
+            Message::TitlebarReleased => {
+                self.titlebar_drag = TitlebarDragState::Idle;
+                self.titlebar_cursor = None;
+                Task::none()
+            }
+            _ => Task::none(),
+        }
+    }
+
     fn handle_toggle_autostart(&mut self) -> Task<Message> {
-        let target = !self.autostart.is_enabled();
-        match autostart::set_enabled(target) {
-            Ok(()) => {
-                self.autostart = AutostartState::from_bool(autostart::is_enabled());
+        if self.autostart.is_pending() {
+            return Task::none();
+        }
+        let previous_enabled = self.autostart.is_enabled();
+        let target = !previous_enabled;
+        self.autostart = AutostartState::Updating { previous_enabled };
+        self.autostart_generation = self.autostart_generation.wrapping_add(1);
+        set_autostart_task(target)
+    }
+
+    fn handle_autostart_toggled(&mut self, result: Result<bool, String>) -> Task<Message> {
+        self.autostart_generation = self.autostart_generation.wrapping_add(1);
+        match result {
+            Ok(enabled) => {
+                self.autostart = AutostartState::from_bool(enabled);
                 logger::info(
                     "autostart",
                     if self.autostart.is_enabled() {
@@ -562,6 +678,7 @@ impl StrokaApp {
                 );
             }
             Err(err) => {
+                self.autostart = AutostartState::from_bool(self.autostart.is_enabled());
                 logger::warn("autostart", &format!("Failed to update autostart: {err}"));
             }
         }
@@ -621,13 +738,7 @@ impl StrokaApp {
         }
 
         if is_undo_redo_shortcut(key, physical_key, modifiers) {
-            if modifiers.shift()
-                || matches!(key.as_ref(), keyboard::Key::Character("y" | "Y"))
-                || matches!(
-                    physical_key,
-                    keyboard::key::Physical::Code(keyboard::key::Code::KeyY)
-                )
-            {
+            if modifiers.shift() || BindingKey::Y.matches_iced(key, physical_key) {
                 self.editor.redo();
             } else {
                 self.editor.undo();
@@ -667,6 +778,13 @@ impl StrokaApp {
         };
 
         if let Err(err) = self.prefs.keybindings.validate_candidate(action, candidate) {
+            logger::warn(
+                "shortcut",
+                &format!(
+                    "Rejected shortcut {} for {action:?}: {err:?}",
+                    candidate.format()
+                ),
+            );
             let strings = dict(self.prefs.locale);
             self.binding_error = Some(match err {
                 BindingError::NeedsModifier => strings.shortcuts.err_needs_modifier.clone(),
@@ -687,7 +805,11 @@ impl StrokaApp {
         }
 
         self.prefs.keybindings.set(action, candidate);
-        save_prefs(&self.prefs);
+        self.persist_prefs();
+        logger::info(
+            "shortcut",
+            &format!("Rebound {action:?} to {}", candidate.format()),
+        );
         self.recording_shortcut = None;
         self.binding_error = None;
         Task::none()
@@ -710,8 +832,36 @@ impl StrokaApp {
         }
 
         self.prefs.keybindings = defaults;
-        save_prefs(&self.prefs);
+        self.persist_prefs();
+        logger::info("shortcut", "Reset keybindings to defaults");
         Task::none()
+    }
+
+    fn sync_window_min_size_and_focus(&mut self) -> Task<Message> {
+        let min_size = ui::min_window_size(self.prefs.show_hints, self.prefs.show_keyboard);
+        let mut tasks = vec![
+            window::set_min_size(self.window_id, Some(min_size)),
+            operation::focus(self.editor_id.clone()),
+        ];
+        if !self.maximized
+            && (self.window_size.width < min_size.width
+                || self.window_size.height < min_size.height)
+        {
+            let target = Size::new(
+                self.window_size.width.max(min_size.width),
+                self.window_size.height.max(min_size.height),
+            );
+            self.window_size = target;
+            tasks.push(window::resize(self.window_id, target));
+        }
+        Task::batch(tasks)
+    }
+
+    fn persist_prefs(&self) {
+        #[cfg(not(test))]
+        stroka::prefs::save_prefs(&self.prefs);
+        #[cfg(test)]
+        let _ = &self.prefs;
     }
 
     fn hide_window(&mut self) -> Task<Message> {
@@ -733,9 +883,11 @@ impl StrokaApp {
 
     fn show_and_focus_window(&mut self) -> Task<Message> {
         self.visibility = WindowVisibility::Visible;
+        self.palette = load_palette(self.prefs.theme).palette;
         self.editor.move_caret_to_end();
         Task::batch([
             window::set_mode(self.window_id, window::Mode::Windowed),
+            window::minimize(self.window_id, false),
             window::gain_focus(self.window_id),
             operation::focus(self.editor_id.clone()),
             operation::snap_to(
@@ -752,12 +904,14 @@ impl StrokaApp {
             editor_id: &self.editor_id,
             editor_scroll_id: &self.editor_scroll_id,
             editor_content: self.editor.content(),
+            window_width: self.window_size.width,
             char_count: self.editor.char_count(),
             word_count: self.editor.word_count(),
             selected_chars: self.editor.selected_chars(),
             prefs: &self.prefs,
             palette: &self.palette,
             maximized: self.maximized,
+            titlebar_pressed: !matches!(self.titlebar_drag, TitlebarDragState::Idle),
             hotkey_active,
             autostart_enabled: self.autostart.is_enabled(),
             vk_shift_on: self.vk_shift_on,
@@ -772,9 +926,6 @@ impl StrokaApp {
     fn subscription(&self) -> Subscription<Message> {
         let keyboard_sub = if self.recording_shortcut.is_some() {
             event::listen_with(|evt, _status, _id| match evt {
-                iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
-                    Some(Message::TitlebarReleased)
-                }
                 iced::Event::Keyboard(keyboard::Event::KeyPressed {
                     key,
                     physical_key,
@@ -789,9 +940,6 @@ impl StrokaApp {
             })
         } else {
             event::listen_with(|evt, status, _id| match evt {
-                iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
-                    Some(Message::TitlebarReleased)
-                }
                 iced::Event::Keyboard(keyboard::Event::KeyPressed {
                     key,
                     physical_key,
@@ -810,28 +958,297 @@ impl StrokaApp {
             })
         };
 
-        Subscription::batch([
+        let mut subs = vec![
             window::open_events().map(Message::WindowOpened),
             window::resize_events().map(|(id, size)| Message::WindowResized(id, size)),
             window::close_requests().map(Message::WindowCloseRequested),
             desktop_event_subscription().map(Message::Desktop),
-            theme_watch_subscription().map(|()| Message::ThemeFileChanged),
             keyboard_sub,
-        ])
+        ];
+        if self.visibility != WindowVisibility::Hidden {
+            subs.push(theme_watch_subscription().map(|()| Message::ThemeFileChanged));
+        }
+        if !matches!(self.titlebar_drag, TitlebarDragState::Idle) {
+            subs.push(event::listen_with(|evt, _status, _id| match evt {
+                iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
+                    Some(Message::TitlebarReleased)
+                }
+                _ => None,
+            }));
+        }
+        Subscription::batch(subs)
     }
 }
 
+fn check_autostart_task(generation: u64) -> Task<Message> {
+    Task::perform(
+        async move {
+            let (tx, rx) = iced::futures::channel::oneshot::channel();
+            if let Err(err) = std::thread::Builder::new()
+                .name("stroka-autostart-check".to_owned())
+                .spawn(move || {
+                    let _ = tx.send(autostart::is_enabled());
+                })
+            {
+                logger::warn(
+                    "autostart",
+                    &format!("failed to spawn autostart check thread: {err}"),
+                );
+                return (generation, false);
+            }
+            if let Ok(enabled) = rx.await {
+                (generation, enabled)
+            } else {
+                logger::warn("autostart", "autostart check worker exited unexpectedly");
+                (generation, false)
+            }
+        },
+        |(generation, enabled)| Message::AutostartStatusLoaded(generation, enabled),
+    )
+}
+
+fn set_autostart_task(enable: bool) -> Task<Message> {
+    Task::perform(
+        async move {
+            let (tx, rx) = iced::futures::channel::oneshot::channel();
+            if std::thread::Builder::new()
+                .name("stroka-autostart-set".to_owned())
+                .spawn(move || {
+                    let res = autostart::set_enabled(enable).map(|()| autostart::is_enabled());
+                    let _ = tx.send(res);
+                })
+                .is_err()
+            {
+                return Err("failed to spawn autostart worker thread".to_owned());
+            }
+            rx.await
+                .unwrap_or_else(|_| Err("autostart worker exited unexpectedly".to_owned()))
+        },
+        Message::AutostartToggled,
+    )
+}
+
 fn monotonic_millis() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+    static START: OnceLock<Instant> = OnceLock::new();
+    let elapsed = START.get_or_init(Instant::now).elapsed();
+    u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
 }
 
 fn main() -> iced::Result {
-    iced::daemon(StrokaApp::boot, StrokaApp::update, StrokaApp::view)
+    let notify_existing = !autostart::should_start_minimized(std::env::args());
+    let _instance_guard = match acquire_single_instance(notify_existing, || {
+        dispatch_desktop_event(DesktopEvent::ShowWindow);
+    }) {
+        SingleInstanceStatus::Primary(guard) => guard,
+        SingleInstanceStatus::Secondary => return Ok(()),
+    };
+
+    let result = iced::daemon(StrokaApp::boot, StrokaApp::update, StrokaApp::view)
         .title(StrokaApp::title)
         .theme(StrokaApp::theme)
         .subscription(StrokaApp::subscription)
         .antialiasing(true)
-        .run()
+        .run();
+
+    if let Err(err) = &result {
+        logger::error(
+            "app",
+            &format!("Stroka UI runtime exited with error: {err}"),
+        );
+        logger::flush();
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_app() -> StrokaApp {
+        let prefs = AppPrefs::default();
+        let palette = ThemePalette::for_mode(prefs.theme);
+        StrokaApp {
+            window_id: window::Id::unique(),
+            editor_id: iced::widget::Id::unique(),
+            editor_scroll_id: iced::widget::Id::unique(),
+            visibility: WindowVisibility::Visible,
+            window_size: Size::new(DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT),
+            maximized: false,
+            maximized_check_pending: false,
+            prefs,
+            palette,
+            editor: EditorState::new(HISTORY_CAPACITY),
+            vk_shift_on: false,
+            copy_feedback: CopyFeedback::None,
+            feedback_nonce: 0,
+            overlay: ActiveOverlay::None,
+            desktop: None,
+            autostart: AutostartState::Disabled,
+            autostart_generation: 0,
+            titlebar_drag: TitlebarDragState::Idle,
+            titlebar_cursor: None,
+            recording_shortcut: None,
+            binding_error: None,
+        }
+    }
+
+    #[test]
+    fn shortcut_capture_validates_cancels_rebinds_and_resets() {
+        let mut app = test_app();
+        let _ = app.update(Message::OpenKeybindings);
+        assert_eq!(app.overlay, ActiveOverlay::ShortcutsModal);
+
+        let _ = app.update(Message::StartRebindShortcut(ShortcutAction::CopyAndHide));
+        assert_eq!(app.recording_shortcut, Some(ShortcutAction::CopyAndHide));
+
+        // Esc cancels recording without modifying binding.
+        let esc = keyboard::Key::Named(keyboard::key::Named::Escape);
+        let phys_esc = keyboard::key::Physical::Code(keyboard::key::Code::Escape);
+        let _ = app.update(Message::CaptureShortcutKey {
+            key: esc,
+            physical_key: phys_esc,
+            modifiers: keyboard::Modifiers::empty(),
+        });
+        assert_eq!(app.recording_shortcut, None);
+        assert_eq!(
+            app.prefs.keybindings.copy_and_hide,
+            KeybindingsConfig::default().copy_and_hide
+        );
+
+        // Bare letter rejected while keeping recording active.
+        let _ = app.update(Message::StartRebindShortcut(ShortcutAction::CopyAndHide));
+        let key_k = keyboard::Key::Character("k".into());
+        let phys_k = keyboard::key::Physical::Code(keyboard::key::Code::KeyK);
+        let _ = app.update(Message::CaptureShortcutKey {
+            key: key_k.clone(),
+            physical_key: phys_k,
+            modifiers: keyboard::Modifiers::empty(),
+        });
+        assert_eq!(app.recording_shortcut, Some(ShortcutAction::CopyAndHide));
+        assert!(app.binding_error.is_some());
+
+        // Valid Ctrl+K succeeds and clears recording & error.
+        let _ = app.update(Message::CaptureShortcutKey {
+            key: key_k,
+            physical_key: phys_k,
+            modifiers: keyboard::Modifiers::CTRL,
+        });
+        assert_eq!(app.recording_shortcut, None);
+        assert_eq!(app.binding_error, None);
+        assert_eq!(app.prefs.keybindings.copy_and_hide.format(), "Ctrl+K");
+
+        // Reset restores defaults.
+        let _ = app.update(Message::ResetKeybindings);
+        assert_eq!(app.prefs.keybindings, KeybindingsConfig::default());
+    }
+
+    #[test]
+    fn hide_shortcut_closes_overlay_before_hiding_window_and_qwertz_undo_works() {
+        let mut app = test_app();
+        let _ = app.update(Message::OpenAbout);
+        assert_eq!(app.overlay, ActiveOverlay::AboutModal);
+
+        let esc = keyboard::Key::Named(keyboard::key::Named::Escape);
+        let phys_esc = keyboard::key::Physical::Code(keyboard::key::Code::Escape);
+        let _ = app.update(Message::ShortcutKeyPressed {
+            key: esc.clone(),
+            physical_key: phys_esc,
+            modifiers: keyboard::Modifiers::empty(),
+        });
+        assert_eq!(app.overlay, ActiveOverlay::None);
+        assert_eq!(app.visibility, WindowVisibility::Visible);
+
+        let _ = app.update(Message::ShortcutKeyPressed {
+            key: esc,
+            physical_key: phys_esc,
+            modifiers: keyboard::Modifiers::empty(),
+        });
+        assert_eq!(app.visibility, WindowVisibility::Hidden);
+
+        // SwitchMode toggles live_enabled.
+        let f2 = keyboard::Key::Named(keyboard::key::Named::F2);
+        let phys_f2 = keyboard::key::Physical::Code(keyboard::key::Code::F2);
+        assert!(app.prefs.live_enabled);
+        let _ = app.update(Message::ShortcutKeyPressed {
+            key: f2,
+            physical_key: phys_f2,
+            modifiers: keyboard::Modifiers::empty(),
+        });
+        assert!(!app.prefs.live_enabled);
+
+        // QWERTZ Ctrl+Z (physical KeyY) performs Undo; Ctrl+Y (physical KeyZ) performs Redo.
+        let _ = app.update(Message::InsertSnippet("привет".to_owned()));
+        assert_eq!(app.editor.text(), "привет");
+
+        let _ = app.update(Message::ShortcutKeyPressed {
+            key: keyboard::Key::Character("z".into()),
+            physical_key: keyboard::key::Physical::Code(keyboard::key::Code::KeyY),
+            modifiers: keyboard::Modifiers::CTRL,
+        });
+        assert_eq!(app.editor.text(), "");
+
+        let _ = app.update(Message::ShortcutKeyPressed {
+            key: keyboard::Key::Character("y".into()),
+            physical_key: keyboard::key::Physical::Code(keyboard::key::Code::KeyZ),
+            modifiers: keyboard::Modifiers::CTRL,
+        });
+        assert_eq!(app.editor.text(), "привет");
+    }
+
+    #[test]
+    fn titlebar_drag_and_minimized_toggle_and_nonces_behave_consistently() {
+        let mut app = test_app();
+
+        // Titlebar drag threshold transitions.
+        let _ = app.update(Message::TitlebarMoved(Point::new(50.0, 10.0)));
+        let _ = app.update(Message::TitlebarPressed);
+        assert!(matches!(
+            app.titlebar_drag,
+            TitlebarDragState::Pressed { .. }
+        ));
+        let _ = app.update(Message::TitlebarMoved(Point::new(52.0, 11.0)));
+        assert!(matches!(
+            app.titlebar_drag,
+            TitlebarDragState::Pressed { .. }
+        ));
+        let _ = app.update(Message::TitlebarMoved(Point::new(55.0, 10.0)));
+        assert!(matches!(app.titlebar_drag, TitlebarDragState::Idle));
+
+        // Minimize -> ignores zero-size / still-minimized resize, restores on false.
+        let _ = app.update(Message::MinimizeWindow);
+        assert_eq!(app.visibility, WindowVisibility::Minimized);
+        let _ = app.update(Message::WindowResized(app.window_id, Size::new(0.0, 0.0)));
+        assert!((app.window_size.width - DEFAULT_WINDOW_WIDTH).abs() < f32::EPSILON);
+        let _ = app.update(Message::MinimizedChecked(Some(true)));
+        assert_eq!(app.visibility, WindowVisibility::Minimized);
+        let _ = app.update(Message::MinimizedChecked(Some(false)));
+        assert_eq!(app.visibility, WindowVisibility::Visible);
+        let _ = app.update(Message::MinimizeWindow);
+        let _ = app.update(Message::ToggleCheckedMinimized(None));
+        assert_eq!(app.visibility, WindowVisibility::Visible);
+        let _ = app.update(Message::ToggleCheckedMinimized(Some(false)));
+        assert_eq!(app.visibility, WindowVisibility::Hidden);
+
+        // Stale copy feedback nonce does not clear newer feedback.
+        app.copy_feedback = CopyFeedback::Copied;
+        app.feedback_nonce = 7;
+        let _ = app.update(Message::ClearCopyFeedback(6));
+        assert_eq!(app.copy_feedback, CopyFeedback::Copied);
+        let _ = app.update(Message::ClearCopyFeedback(7));
+        assert_eq!(app.copy_feedback, CopyFeedback::None);
+
+        // Concurrent ToggleAutostart is ignored while pending, and stale status load is dropped.
+        let _ = app.update(Message::ToggleAutostart);
+        let pending_gen = app.autostart_generation;
+        assert!(app.autostart.is_pending());
+        let _ = app.update(Message::ToggleAutostart);
+        assert_eq!(app.autostart_generation, pending_gen);
+        let _ = app.update(Message::AutostartStatusLoaded(0, true));
+        assert!(!app.autostart.is_enabled());
+        let _ = app.update(Message::AutostartStatusLoaded(pending_gen, true));
+        assert_eq!(app.autostart, AutostartState::Enabled);
+        let _ = app.update(Message::AutostartToggled(Ok(false)));
+        assert!(!app.autostart.is_pending());
+        assert_eq!(app.autostart, AutostartState::Disabled);
+    }
 }

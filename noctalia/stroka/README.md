@@ -13,6 +13,6 @@ Overrides all Stroka `:root` CSS design tokens in both **dark** and **light** No
 ## Output & reload behavior
 
 - **Generated file:** `$XDG_CONFIG_HOME/stroka/theme.css`
-- **Setup:** No hooks or manual config edits required. Stroka reads `$XDG_CONFIG_HOME/stroka/theme.css` on startup and automatically reloads whenever the window is shown or gains focus.
-- **Tested against:** Stroka `0.1.0`
+- **Setup:** No hooks or manual config edits required. Stroka reads `$XDG_CONFIG_HOME/stroka/theme.css` on startup and automatically hot-reloads it within 1 second whenever the file changes.
+- **Tested against:** Stroka `0.2.0`
 

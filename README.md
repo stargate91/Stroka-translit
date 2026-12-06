@@ -106,7 +106,7 @@ src/
 cargo run --release
 cargo run -- --minimized
 
-# Format, lint cleanly (-D warnings), and run all 38 unit tests
+# Format, lint cleanly (-D warnings), and run all unit tests
 cargo fmt --all -- --check
 cargo clippy --all-targets -- -D warnings
 cargo test

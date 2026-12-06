@@ -9,17 +9,21 @@ use crate::i18n::{dict, LocaleCode, SUPPORTED_LOCALES};
 use crate::prefs::ThemeMode;
 use crate::theme::ThemePalette;
 use crate::ui::styles::{
-    flag_handle, logo_handle, tinted_icon, to_color, win_icon_button, ChromeIcon,
+    flag_handle, logo_handle, tinted_icon, to_color, win_icon_button, ChromeIcon, ICON_BUTTON_SIZE,
 };
 use crate::ui::{ActiveOverlay, Message, ViewModel};
 
 const TITLEBAR_HEIGHT: f32 = 41.0;
 const TITLEBAR_PAD_H: f32 = 10.0;
 const CONTROLS_SPACING: f32 = 4.0;
+const DIVIDER_WIDTH: f32 = 1.0;
 const DROPDOWN_TOP_OFFSET: f32 = TITLEBAR_HEIGHT + 3.0;
-// Right offsets align each dropdown directly beneath its titlebar trigger button.
-const LANG_MENU_RIGHT_OFFSET: f32 = 182.0;
-const APP_MENU_RIGHT_OFFSET: f32 = 127.0;
+// Right offsets computed from right-hand titlebar controls so popovers stay aligned beneath their triggers:
+// [Lang] [Theme] [AppMenu] | [Pin] [Min] [Max] [Close]
+const APP_MENU_RIGHT_OFFSET: f32 =
+    TITLEBAR_PAD_H + 4.0 * (ICON_BUTTON_SIZE + CONTROLS_SPACING) + DIVIDER_WIDTH + CONTROLS_SPACING;
+const LANG_MENU_RIGHT_OFFSET: f32 =
+    APP_MENU_RIGHT_OFFSET + 2.0 * (ICON_BUTTON_SIZE + CONTROLS_SPACING);
 
 fn build_menu_trigger<'a>(
     open: bool,
@@ -45,10 +49,10 @@ fn build_menu_trigger<'a>(
 
     button(
         container(tinted_icon(ChromeIcon::Menu, 12.0, tint))
-            .width(Length::Fixed(24.0))
-            .height(Length::Fixed(24.0))
-            .center_x(Length::Fixed(24.0))
-            .center_y(Length::Fixed(24.0)),
+            .width(Length::Fixed(ICON_BUTTON_SIZE))
+            .height(Length::Fixed(ICON_BUTTON_SIZE))
+            .center_x(Length::Fixed(ICON_BUTTON_SIZE))
+            .center_y(Length::Fixed(ICON_BUTTON_SIZE)),
     )
     .padding(0)
     .on_press(Message::ToggleAppMenu)
@@ -131,7 +135,7 @@ pub fn build_titlebar<'a>(vm: &ViewModel<'a>) -> Element<'a, Message> {
     let text_primary = to_color(pal.text_primary);
     let text_muted = to_color(pal.text_muted);
 
-    let drag_brand = mouse_area(
+    let mut drag_brand = mouse_area(
         container(
             row![
                 svg(logo_handle())
@@ -153,8 +157,10 @@ pub fn build_titlebar<'a>(vm: &ViewModel<'a>) -> Element<'a, Message> {
     )
     .on_press(Message::TitlebarPressed)
     .on_release(Message::TitlebarReleased)
-    .on_double_click(Message::ToggleMaximize)
-    .on_move(Message::TitlebarMoved);
+    .on_double_click(Message::ToggleMaximize);
+    if vm.titlebar_pressed {
+        drag_brand = drag_brand.on_move(Message::TitlebarMoved);
+    }
 
     let theme_icon = match vm.prefs.theme {
         ThemeMode::Light => ChromeIcon::Moon,
@@ -168,7 +174,7 @@ pub fn build_titlebar<'a>(vm: &ViewModel<'a>) -> Element<'a, Message> {
 
     let divider = container(
         space()
-            .width(Length::Fixed(1.0))
+            .width(Length::Fixed(DIVIDER_WIDTH))
             .height(Length::Fixed(14.0)),
     )
     .style(move |_theme| container::Style {
@@ -238,23 +244,26 @@ fn anchored_dropdown<'a>(
     let bg_popover = to_color(pal.bg_popover);
     let border_strong = to_color(pal.border_strong);
 
-    let card = container(content)
-        .width(Length::Fixed(width))
-        .padding(4)
-        .style(move |_theme| container::Style {
-            background: Some(Background::Color(bg_popover)),
-            border: Border {
-                color: border_strong,
-                width: 1.0,
-                radius: 6.0.into(),
-            },
-            shadow: Shadow {
-                color: Color::from_rgba8(0, 0, 0, 0.42),
-                offset: Vector::new(0.0, 4.0),
-                blur_radius: 10.0,
-            },
-            ..container::Style::default()
-        });
+    let card = mouse_area(
+        container(content)
+            .width(Length::Fixed(width))
+            .padding(4)
+            .style(move |_theme| container::Style {
+                background: Some(Background::Color(bg_popover)),
+                border: Border {
+                    color: border_strong,
+                    width: 1.0,
+                    radius: 6.0.into(),
+                },
+                shadow: Shadow {
+                    color: Color::from_rgba8(0, 0, 0, 0.42),
+                    offset: Vector::new(0.0, 4.0),
+                    blur_radius: 10.0,
+                },
+                ..container::Style::default()
+            }),
+    )
+    .on_press(Message::Noop);
 
     mouse_area(
         container(card)
@@ -430,4 +439,18 @@ pub fn build_app_menu_overlay<'a>(
         ));
 
     anchored_dropdown(list, 212.0, APP_MENU_RIGHT_OFFSET, pal)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dropdown_offsets_match_titlebar_control_geometry() {
+        assert!((APP_MENU_RIGHT_OFFSET - 127.0).abs() < f32::EPSILON);
+        assert!((LANG_MENU_RIGHT_OFFSET - 183.0).abs() < f32::EPSILON);
+        const {
+            assert!(LANG_MENU_RIGHT_OFFSET > APP_MENU_RIGHT_OFFSET);
+        }
+    }
 }

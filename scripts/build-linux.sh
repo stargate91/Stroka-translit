@@ -19,10 +19,8 @@ if [[ -f "${HOME}/.cargo/env" ]]; then
 fi
 
 if ! command -v cargo >/dev/null 2>&1; then
-  echo "[stroka-linux] Rust/cargo not found. Installing via rustup..."
-  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
-  # shellcheck disable=SC1091
-  source "${HOME}/.cargo/env"
+  echo "[stroka-linux] ERROR: cargo not found on PATH. Install stable Rust via your package manager or https://rustup.rs before running this script." >&2
+  exit 1
 fi
 
 rsync -a --delete \
@@ -87,6 +85,24 @@ StartupWMClass=stroka
 DESKTOP
   chmod 0644 "${DEB_STAGE}/usr/share/applications/stroka.desktop"
 
+  DEB_DEPENDS="libc6, libdbus-1-3, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libwayland-client0, libfontconfig1"
+  if command -v dpkg-shlibdeps >/dev/null 2>&1; then
+    SHLIB_STAGE="${WORK_DIR}/shlib-stage"
+    rm -rf "${SHLIB_STAGE}"
+    mkdir -p "${SHLIB_STAGE}/debian"
+    cat > "${SHLIB_STAGE}/debian/control" <<'SHLIB_CTRL'
+Source: stroka
+
+Package: stroka
+Architecture: amd64
+SHLIB_CTRL
+    DETECTED_DEPENDS="$(cd "${SHLIB_STAGE}" && dpkg-shlibdeps -O "${BIN_PATH}" 2>/dev/null | sed -n 's/^shlibs:Depends=//p')"
+    if [[ -n "${DETECTED_DEPENDS}" ]]; then
+      DEB_DEPENDS="${DETECTED_DEPENDS}, libdbus-1-3, libxkbcommon0, libx11-6, libwayland-client0, libfontconfig1"
+    fi
+    rm -rf "${SHLIB_STAGE}"
+  fi
+
   cat > "${DEB_STAGE}/DEBIAN/control" <<CONTROL
 Package: stroka
 Version: ${VERSION}
@@ -94,7 +110,7 @@ Section: utils
 Priority: optional
 Architecture: amd64
 Maintainer: Levi <stargate91@users.noreply.github.com>
-Depends: libc6, libdbus-1-3, libxkbcommon0
+Depends: ${DEB_DEPENDS}
 Description: Pure-Rust desktop Russian phonetic transliteration pad
  Type Russian phonetically on any Latin keyboard using translit.ru rules
  without changing your OS input layout.
@@ -110,14 +126,19 @@ fi
 # --- Type-2 AppImage ---
 APPIMAGE_RUNTIME=""
 for candidate in \
-  "${HOME}/.cache/electron-builder/appimage-12.0.1/appimage-12.0.1-qkv17/runtime-x64" \
+  "${APPIMAGE_RUNTIME_PATH:-}" \
   "${HOME}/.cache/stroka-linux-build/runtime-x86_64" \
-  /usr/lib/appimagekit/runtime; do
-  if [[ -x "${candidate}" || -f "${candidate}" ]]; then
+  /usr/lib/appimagekit/runtime \
+  /usr/local/lib/appimagekit/runtime; do
+  if [[ -n "${candidate}" && ( -x "${candidate}" || -f "${candidate}" ) ]]; then
     APPIMAGE_RUNTIME="${candidate}"
     break
   fi
 done
+
+if [[ -n "${APPIMAGE_RUNTIME}" && -n "${APPIMAGE_RUNTIME_SHA256:-}" ]]; then
+  echo "${APPIMAGE_RUNTIME_SHA256}  ${APPIMAGE_RUNTIME}" | sha256sum -c -
+fi
 
 if [[ -n "${APPIMAGE_RUNTIME}" ]] && command -v mksquashfs >/dev/null 2>&1; then
   APPDIR="${WORK_DIR}/Stroka.AppDir"

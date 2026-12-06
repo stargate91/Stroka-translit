@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::SystemTime;
 
 use iced::futures::SinkExt;
@@ -177,8 +178,8 @@ fn contains_disallowed_css_feature(css: &str) -> bool {
 /// Ignores `@import` and `url(...)` values and unknown properties safely.
 #[must_use]
 pub fn apply_user_theme_css(base: ThemePalette, raw_css: &str) -> ThemeApplyResult {
-    let stripped_unsafe_directives = contains_disallowed_css_feature(raw_css);
     let cleaned = strip_css_comments(raw_css);
+    let stripped_unsafe_directives = contains_disallowed_css_feature(&cleaned);
 
     let mut palette = base;
     let mut applied_tokens = 0usize;
@@ -250,6 +251,14 @@ pub fn candidate_theme_paths() -> Vec<PathBuf> {
     paths
 }
 
+static CACHED_THEME_PATHS: OnceLock<Vec<PathBuf>> = OnceLock::new();
+
+fn cached_theme_paths() -> &'static [PathBuf] {
+    CACHED_THEME_PATHS
+        .get_or_init(candidate_theme_paths)
+        .as_slice()
+}
+
 /// Reads user `theme.css` from a specific path enforcing the 128 KiB safety cap.
 #[must_use]
 pub fn read_theme_file(path: &Path) -> Option<String> {
@@ -299,9 +308,17 @@ pub fn read_theme_file(path: &Path) -> Option<String> {
 #[must_use]
 pub fn load_palette(mode: ThemeMode) -> ThemeApplyResult {
     let base = ThemePalette::for_mode(mode);
-    for path in candidate_theme_paths() {
-        if let Some(css) = read_theme_file(&path) {
+    for path in cached_theme_paths() {
+        if let Some(css) = read_theme_file(path) {
             let result = apply_user_theme_css(base, &css);
+            logger::debug(
+                "theme",
+                &format!(
+                    "Loaded {} theme token(s) from {}",
+                    result.applied_tokens,
+                    path.display()
+                ),
+            );
             if result.stripped_unsafe_directives {
                 logger::warn(
                     "theme",
@@ -344,17 +361,14 @@ pub fn theme_watch_subscription() -> Subscription<()> {
     })
 }
 
-fn theme_mtime_snapshot() -> Vec<(String, Option<SystemTime>, u64)> {
-    candidate_theme_paths()
-        .into_iter()
-        .map(|path| {
-            let key = path.to_string_lossy().into_owned();
-            match fs::metadata(&path) {
-                Ok(meta) if meta.is_file() && meta.len() <= MAX_THEME_BYTES => {
-                    (key, meta.modified().ok(), meta.len())
-                }
-                _ => (key, None, 0),
+fn theme_mtime_snapshot() -> Vec<(Option<SystemTime>, u64)> {
+    cached_theme_paths()
+        .iter()
+        .map(|path| match fs::metadata(path) {
+            Ok(meta) if meta.is_file() && meta.len() <= MAX_THEME_BYTES => {
+                (meta.modified().ok(), meta.len())
             }
+            _ => (None, 0),
         })
         .collect()
 }
@@ -386,6 +400,21 @@ mod tests {
         assert_eq!(res.palette.bg_accent, RgbaColor::rgb(0xcb, 0xa6, 0xf7));
         assert_eq!(res.palette.text_primary, RgbaColor::rgb(205, 214, 244));
         assert_eq!(res.palette.bg_hover, ThemePalette::dark().bg_hover);
+    }
+
+    #[test]
+    fn ignores_disallowed_keywords_inside_css_comments() {
+        let css = r#"
+            /* Avoid @import and url("https://example.com") in user themes */
+            :root {
+                --bg-app: #1e1e2e;
+            }
+        "#;
+
+        let res = apply_user_theme_css(ThemePalette::dark(), css);
+        assert!(!res.stripped_unsafe_directives);
+        assert_eq!(res.applied_tokens, 1);
+        assert_eq!(res.palette.bg_app, RgbaColor::rgb(0x1e, 0x1e, 0x2e));
     }
 
     #[test]

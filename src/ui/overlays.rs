@@ -144,35 +144,35 @@ pub fn build_shortcuts_modal_overlay<'a>(
 
     let mut body = Column::new().spacing(10).push(header);
 
-    let warning_msg = binding_error.map(str::to_owned).or_else(|| {
-        (!hotkey_active).then(|| {
-            format_hotkey_template(
-                &strings.app.hotkey_unavailable,
-                &bindings.global_toggle.format(),
-            )
+    let danger_banner = |msg: String| -> Element<'a, Message> {
+        container(
+            text(msg)
+                .size(12)
+                .color(text_danger)
+                .wrapping(iced::widget::text::Wrapping::Word),
+        )
+        .width(Fill)
+        .padding([6, 10])
+        .style(move |_theme| container::Style {
+            background: Some(Background::Color(bg_danger)),
+            border: Border {
+                color: border_danger,
+                width: 1.0,
+                radius: 4.0.into(),
+            },
+            ..container::Style::default()
         })
-    });
+        .into()
+    };
 
-    if let Some(err_text) = warning_msg {
-        body = body.push(
-            container(
-                text(err_text)
-                    .size(12)
-                    .color(text_danger)
-                    .wrapping(iced::widget::text::Wrapping::Word),
-            )
-            .width(Fill)
-            .padding([6, 10])
-            .style(move |_theme| container::Style {
-                background: Some(Background::Color(bg_danger)),
-                border: Border {
-                    color: border_danger,
-                    width: 1.0,
-                    radius: 4.0.into(),
-                },
-                ..container::Style::default()
-            }),
-        );
+    if !hotkey_active {
+        body = body.push(danger_banner(format_hotkey_template(
+            &strings.app.hotkey_unavailable,
+            &bindings.global_toggle.format(),
+        )));
+    }
+    if let Some(err_text) = binding_error {
+        body = body.push(danger_banner(err_text.to_owned()));
     }
 
     for action in ALL_SHORTCUT_ACTIONS {

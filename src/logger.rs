@@ -4,36 +4,117 @@ use std::{
     path::{Path, PathBuf},
     sync::{mpsc, Mutex, OnceLock},
     thread,
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 const MAX_LOG_BYTES: u64 = 1_048_576; // 1 MiB per log file
 const MAX_ROTATED_FILES: usize = 3;
 const LOG_FILE_NAME: &str = "stroka.log";
+const ROTATION_RETRY_COOLDOWN: Duration = Duration::from_secs(30);
 
 pub struct FileSink {
     dir: PathBuf,
     max_bytes: u64,
     max_backups: usize,
+    file: Option<File>,
+    current_bytes: u64,
+    dir_ready: bool,
+    next_rotation_retry: Option<Instant>,
+}
+
+impl FileSink {
+    fn create(dir: PathBuf, max_bytes: u64, max_backups: usize) -> Self {
+        Self {
+            dir,
+            max_bytes,
+            max_backups,
+            file: None,
+            current_bytes: 0,
+            dir_ready: false,
+            next_rotation_retry: None,
+        }
+    }
+
+    fn append_line_internal(&mut self, line: &str) -> std::io::Result<()> {
+        if !self.dir_ready {
+            fs::create_dir_all(&self.dir)?;
+            self.dir_ready = true;
+        }
+
+        let active_path = self.dir.join(LOG_FILE_NAME);
+        if self.file.is_none() {
+            let file = OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&active_path)?;
+            self.current_bytes = file.metadata().map_or(0, |meta| meta.len());
+            self.file = Some(file);
+        }
+
+        let rotation_due = self.current_bytes >= self.max_bytes
+            && self
+                .next_rotation_retry
+                .is_none_or(|retry_at| Instant::now() >= retry_at);
+
+        if rotation_due {
+            // Drop the active handle before renaming on Windows.
+            self.file = None;
+            if rotate_active_log(&self.dir, &active_path, self.max_backups) {
+                self.next_rotation_retry = None;
+            } else {
+                self.next_rotation_retry = Some(Instant::now() + ROTATION_RETRY_COOLDOWN);
+            }
+            let file = OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&active_path)?;
+            self.current_bytes = file.metadata().map_or(0, |meta| meta.len());
+            self.file = Some(file);
+        }
+
+        let Some(file) = self.file.as_mut() else {
+            return Ok(());
+        };
+        if let Err(err) = file
+            .write_all(line.as_bytes())
+            .and_then(|()| file.write_all(b"\n"))
+        {
+            self.file = None;
+            self.dir_ready = false;
+            return Err(err);
+        }
+        self.current_bytes = self
+            .current_bytes
+            .saturating_add(u64::try_from(line.len()).unwrap_or(u64::MAX))
+            .saturating_add(1);
+        Ok(())
+    }
+
+    fn flush_handle(&mut self) {
+        if let Some(file) = self.file.as_mut() {
+            let _ = file.flush();
+        }
+    }
 }
 
 #[cfg(test)]
 impl FileSink {
     #[must_use]
     pub fn new(dir: PathBuf, max_bytes: u64, max_backups: usize) -> Self {
-        Self {
-            dir,
-            max_bytes,
-            max_backups,
-        }
+        Self::create(dir, max_bytes, max_backups)
     }
 
-    pub fn append_line(&self, line: &str) -> std::io::Result<()> {
-        write_line_to_sink(self, line)
+    pub fn append_line(&mut self, line: &str) -> std::io::Result<()> {
+        self.append_line_internal(line)
     }
 }
 
-static LOG_TX: OnceLock<Mutex<mpsc::Sender<String>>> = OnceLock::new();
+enum LogMsg {
+    Line(String),
+    Flush(mpsc::SyncSender<()>),
+}
+
+static LOG_TX: OnceLock<Mutex<mpsc::Sender<LogMsg>>> = OnceLock::new();
 
 #[derive(Clone, Copy)]
 pub enum Level {
@@ -85,19 +166,7 @@ fn rotated_path(dir: &Path, index: usize) -> PathBuf {
     dir.join(format!("stroka.{index}.log"))
 }
 
-fn rotate_if_needed(dir: &Path, active_path: &Path, max_bytes: u64, max_backups: usize) {
-    let meta = match fs::metadata(active_path) {
-        Ok(meta) => meta,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return,
-        Err(err) => {
-            eprintln!("Failed to stat active log {}: {err}", active_path.display());
-            return;
-        }
-    };
-    if meta.len() < max_bytes {
-        return;
-    }
-
+fn rotate_active_log(dir: &Path, active_path: &Path, max_backups: usize) -> bool {
     if max_backups == 0 {
         if let Err(err) = fs::remove_file(active_path) {
             if err.kind() != std::io::ErrorKind::NotFound {
@@ -105,15 +174,17 @@ fn rotate_if_needed(dir: &Path, active_path: &Path, max_bytes: u64, max_backups:
                     "Failed to remove oversized log {}: {err}",
                     active_path.display()
                 );
+                return false;
             }
         }
-        return;
+        return true;
     }
 
     let oldest = rotated_path(dir, max_backups);
     if let Err(err) = fs::remove_file(&oldest) {
         if err.kind() != std::io::ErrorKind::NotFound {
             eprintln!("Failed to remove oldest backup {}: {err}", oldest.display());
+            return false;
         }
     }
 
@@ -127,6 +198,7 @@ fn rotate_if_needed(dir: &Path, active_path: &Path, max_bytes: u64, max_backups:
                     src.display(),
                     dst.display()
                 );
+                return false;
             }
         }
     }
@@ -138,20 +210,9 @@ fn rotate_if_needed(dir: &Path, active_path: &Path, max_bytes: u64, max_backups:
             active_path.display(),
             first_backup.display()
         );
+        return false;
     }
-}
-
-fn write_line_to_sink(sink: &FileSink, line: &str) -> std::io::Result<()> {
-    fs::create_dir_all(&sink.dir)?;
-    let active_path = sink.dir.join(LOG_FILE_NAME);
-    rotate_if_needed(&sink.dir, &active_path, sink.max_bytes, sink.max_backups);
-
-    let mut file: File = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&active_path)?;
-    file.write_all(line.as_bytes())?;
-    file.write_all(b"\n")
+    true
 }
 
 /// Initialize the rotating log file sink on a background writer thread so UI events never block on disk I/O.
@@ -166,27 +227,47 @@ pub fn init(log_dir: PathBuf) -> Option<PathBuf> {
 
     let active_path = log_dir.join(LOG_FILE_NAME);
     if LOG_TX.get().is_none() {
-        let (tx, rx) = mpsc::channel::<String>();
-        let sink = FileSink {
-            dir: log_dir,
-            max_bytes: MAX_LOG_BYTES,
-            max_backups: MAX_ROTATED_FILES,
-        };
-        if thread::Builder::new()
+        let (tx, rx) = mpsc::channel::<LogMsg>();
+        let mut sink = FileSink::create(log_dir, MAX_LOG_BYTES, MAX_ROTATED_FILES);
+        match thread::Builder::new()
             .name("stroka-log-writer".to_owned())
             .spawn(move || {
-                for line in rx {
-                    if let Err(err) = write_line_to_sink(&sink, &line) {
-                        eprintln!("Failed to write Stroka log file: {err}");
+                for msg in rx {
+                    match msg {
+                        LogMsg::Line(line) => {
+                            if let Err(err) = sink.append_line_internal(&line) {
+                                eprintln!("Failed to write Stroka log file: {err}");
+                            }
+                        }
+                        LogMsg::Flush(ack) => {
+                            sink.flush_handle();
+                            let _ = ack.send(());
+                        }
                     }
                 }
-            })
-            .is_ok()
-        {
-            let _ = LOG_TX.set(Mutex::new(tx));
+            }) {
+            Ok(_) => {
+                let _ = LOG_TX.set(Mutex::new(tx));
+            }
+            Err(err) => {
+                eprintln!("Failed to spawn Stroka log writer thread: {err}");
+                return None;
+            }
         }
     }
     Some(active_path)
+}
+
+/// Flushes any queued background log lines before process exit.
+pub fn flush() {
+    if let Some(lock) = LOG_TX.get() {
+        if let Ok(tx) = lock.lock() {
+            let (ack_tx, ack_rx) = mpsc::sync_channel(1);
+            if tx.send(LogMsg::Flush(ack_tx)).is_ok() && ack_rx.recv().is_err() {
+                eprintln!("Stroka log writer exited before flush completed");
+            }
+        }
+    }
 }
 
 /// Format and queue a log line to stderr (dev / warnings+) and the background rotating log writer.
@@ -200,8 +281,15 @@ pub fn write(level: Level, source: &str, message: &str) {
     }
 
     if let Some(lock) = LOG_TX.get() {
-        if let Ok(tx) = lock.lock() {
-            let _ = tx.send(line);
+        match lock.lock() {
+            Ok(tx) => {
+                if let Err(err) = tx.send(LogMsg::Line(line)) {
+                    eprintln!("Failed to queue Stroka log line: {err}");
+                }
+            }
+            Err(_) => {
+                eprintln!("Stroka log channel mutex poisoned");
+            }
         }
     }
 }
@@ -247,13 +335,14 @@ mod tests {
                 .unwrap_or_default()
                 .as_nanos()
         ));
-        let sink = FileSink::new(dir.clone(), 24, 2);
+        let mut sink = FileSink::new(dir.clone(), 24, 2);
 
         for idx in 0..5 {
             assert!(sink
                 .append_line(&format!("line-{idx}-12345678901234567890"))
                 .is_ok());
         }
+        sink.flush_handle();
 
         assert!(dir.join(LOG_FILE_NAME).exists());
         assert!(rotated_path(&dir, 1).exists());
