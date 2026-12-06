@@ -17,9 +17,12 @@
     "rust:fmt": "cargo fmt --manifest-path src-tauri/Cargo.toml --check",
     "rust:clippy": "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings",
     "check": "npm run typecheck && npm run lint && npm run lint:style && npm run knip && npm test && npm run rust:fmt && npm run rust:clippy",
+    "build:linux": "wsl -d Ubuntu bash -lc \"tr -d '\\r' < /mnt/e/projects/repos/translit-ru/scripts/build-linux.sh | bash -s -- /mnt/e/projects/repos/translit-ru\"",
     "tauri": "tauri"
   },
   "dependencies": {
+    "@fontsource-variable/golos-text": "^5.3.0",
+    "@fontsource/ibm-plex-mono": "^5.3.0",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-clipboard-manager": "^2.5.0"
   },
