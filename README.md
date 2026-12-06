@@ -1,8 +1,8 @@
 # Stroka
 
-**Lightweight desktop Russian phonetic transliteration pad built with Tauri v2, TypeScript, and Rust.**
+**Zero-bloat, pure-Rust desktop Russian phonetic transliteration pad.**
 
-Type Russian naturally on any Latin keyboard using `translit.ru` ("Osnovnoj") phonetic rules, switch between Russian and Latin live without changing your OS input layout, and copy back into any app in seconds.
+Summon it from anywhere with a global hotkey, type Russian phonetically on any Latin keyboard using `translit.ru` ("Osnovnoj") rules, copy back to any app with one chord, and tuck it right back into the tray. No OS input layout switching, no browser engine, no Node runtime.
 
 ![Stroka desktop window](./stroka.png)
 
@@ -10,133 +10,128 @@ Type Russian naturally on any Latin keyboard using `translit.ru` ("Osnovnoj") ph
 
 ## Why Stroka
 
-Switching OS keyboard layouts back and forth breaks flow, especially when writing mixed Cyrillic and Latin text, URLs, or quick replies across chats and terminals. Stroka stays quietly in the system tray behind a global `Ctrl+Alt+T` hotkey: summon it anywhere, type phonetically, press `Ctrl+Enter` to copy and tuck the window away, or pin it above other windows with Always on Top.
+Flipping OS keyboard layouts breaks rhythm fast when you mix Cyrillic replies with URLs, commands, or code. Stroka sits quietly in your system tray behind a customizable global shortcut (`Ctrl+Alt+T` by default): hit the hotkey, write in live phonetic transliteration or toggle back to raw Latin (`F2`), press `Ctrl+Enter` to copy and hide, and stay right where you were.
 
-## Features
+---
 
-- **Exact `translit.ru` ("Osnovnoj") Engine:** Incremental O(N) live transliteration preserves caret position and handles digraphs/trigraphs (`zh`, `ch`, `sh`, `shh`, `tvz`, `mjz`), umlauts (`ö`, `ä`, `ü`), soft/hard signs, and batch `To Russian` / `To Latin` conversion.
-- **Combo Disambiguation with `+`:** Insert `+` between adjacent letters to prevent unintended merges (`s+h` -> `сх`, `j+o` -> `йо`, `z+h` -> `зх`).
-- **Segmented Russian / Latin Switch (`F2`):** Pause transliteration anytime for raw Latin URLs or code snippets without losing spellcheck clarity or context.
-- **Interactive Guide & On-Screen Keyboard:** Clickable phonetic guide chips and a full Russian virtual keyboard insert at the current cursor position without stealing editor focus.
-- **Full Undo / Redo & Clear Recovery:** Bounded 100-step undo history works cleanly across live transliteration rewrites, pastes, batch transforms, and accidental `Clear` clicks.
-- **Multi-Language UI (`EN` / `HU` / `RU`):** Instant in-place interface translation preserving your draft, complete with CLDR plural rules (including 3-form Russian counters), native tray menu localization, and crisp inline SVG flags.
-- **Dark / Light Theme + Hot-Reloaded User CSS:** Built-in monochrome Dark and Light themes plus automatic loading of `$XDG_CONFIG_HOME/stroka/theme.css` on startup and window focus (including Noctalia template support in [`noctalia/`](./noctalia/stroka/README.md)), sanitized against external `@import` and `url()` directives with a 128 KiB cap.
-- **Native Desktop Polish:** Single-instance focus activation, frame-throttled borderless drag avoiding Win32 Aero Shake, multi-monitor offscreen bounds recovery, and rotating structured disk logs (`stroka.log`, 1 MiB x 3 backups).
+## Highlights
 
-## Transliteration Reference
+- **Pure Rust Native Stack (`iced` + `wgpu` / `tiny-skia`):** Hardware-accelerated GPU rendering with automatic `tiny-skia` software fallback, fast cold start, and minimal memory footprint.
+- **Exact `translit.ru` ("Osnovnoj") Engine:** O(1) incremental live rewriting preserves caret and selection on every keystroke, handles digraphs and trigraphs (`zh`, `ch`, `sh`, `shh`, `tvz`, `mjz`), umlauts (`ö`, `ä`, `ü`), soft/hard signs (`'`, `#`), `+` disambiguation (`s+h` -> `сх`, `j+o` -> `йо`, `z+h` -> `зх`), and full-buffer `To Russian` / `To Latin` conversion.
+- **Customizable Keybindings:** Click any shortcut chip in the Keybindings modal (`F1` or from the menu) to rebind `GlobalToggle`, `SwitchMode`, `CopyAndHide`, `HideWindow`, or `OpenKeybindings` live, with conflict detection, editor-shortcut protection, and physical-key matching even under a Cyrillic OS layout.
+- **Auto-Expanding Editor + Smart Scroll:** Compact input box that grows downward as you type, switches to a theme-matched Stroka pill scrollbar on overflow, and follows the caret automatically when editing at the bottom.
+- **Full 33-Letter Russian Virtual Keyboard & Guide:** Focus-preserving clickable ЙЦУКЕН drawer covering all 33 modern Cyrillic letters (lowercase and uppercase via `Shift`) plus Russian typographic quotes (`« »`, `„ “`), `№`, and punctuation, alongside a wrapping quick-reference chip bar.
+- **100-Step Coalesced History:** Word-boundary and burst Undo/Redo (`Ctrl+Z` / `Ctrl+Y` / `Ctrl+Shift+Z`) across live transliteration rewrites, pastes, virtual keyboard input, batch transforms, and 1-click `Undo clear`.
+- **Tray Daemon & Launch at Login:** Silent `--minimized` / `--hidden` startup mode, live-synced tray tooltip/menu, Always on Top pin, 4px drag threshold with double-click maximize/restore, 8-edge borderless window resizing, and cross-platform autostart toggle (Windows `HKCU\...\Run` and Linux XDG `.desktop`).
+- **3 Locales (`EN` / `HU` / `RU`) & Live `theme.css`:** Instant language switching with CLDR plurals and crisp inline SVG flags, built-in Dark/Light palettes, and live-reloaded user CSS (`theme.css`, including Noctalia templates in [`noctalia/stroka/`](./noctalia/stroka/README.md)) guarded against `@import`/`url()` with a 128 KiB cap.
 
-Stroka implements the standard `translit.ru` phonetic mapping:
+---
+
+## Phonetic Mapping Reference
 
 | Latin input | Cyrillic | Notes |
 | --- | --- | --- |
-| `jo`, `yo`, `ö` | `ё` | Same rule applies to uppercase (`Jo`, `Yo`, `Ö`) |
+| `jo`, `yo`, `ö` | `ё` | Uppercase rules match (`Jo`, `Yo`, `Ö`) |
 | `zh` | `ж` | Split with `+`: `z+h` -> `зх` |
-| `h`, `x` | `х` | Exact Cyrillic `ha` |
-| `c` | `ц` | Soft/hard split respected |
+| `h`, `x` | `х` | Cyrillic `kha` |
+| `c` | `ц` | Soft/hard disambiguation supported |
 | `ch` | `ч` | Split with `+`: `c+h` -> `цх` |
 | `sh` | `ш` | Split with `+`: `s+h` -> `сх` |
 | `shh`, `w` | `щ` | Split `sh+h` -> `шх`, `sx+h` -> `схх` |
 | `#`, `tvz` | `ъ` | Double `##` produces uppercase `Ъ` |
 | `y` | `ы` | Vowel yery |
 | `'`, `mjz` | `ь` | Double `''` produces uppercase `Ь` |
-| `je`, `ä` | `э` | Regular `e` produces `е` |
+| `je`, `ä` | `э` | Plain `e` produces `е` |
 | `ju`, `yu`, `ü` | `ю` | Same for uppercase |
 | `ja`, `ya`, `q` | `я` | Same for uppercase |
 
-## Keyboard Shortcuts
+---
 
-Click the `Ctrl+Alt+T` badge in the titlebar or press `F1` inside Stroka to view the built-in shortcuts modal.
+## Default Shortcuts
 
-| Shortcut | Action |
+All five application shortcuts can be inspected and rebound live inside Stroka via the menu or `F1`:
+
+| Default | Action |
 | --- | --- |
-| `Ctrl+Alt+T` | Global toggle: show/focus Stroka or hide to tray from anywhere |
-| `F2` | Switch live input between Russian transliteration and Latin |
-| `Ctrl+Enter` | Copy buffer to clipboard and hide Stroka (hides without clearing OS clipboard if empty) |
-| `Esc` | Close open menus/dialogs, or hide Stroka while keeping your draft |
-| `F1` | Open or close the Shortcuts modal |
+| `Ctrl+Alt+T` | Global toggle: show/focus Stroka or hide to tray from any app |
+| `F2` | Switch live mode between Russian transliteration and Latin |
+| `Ctrl+Enter` | Copy buffer to clipboard and hide Stroka |
+| `Esc` | Close active menu/modal, or hide Stroka keeping your draft |
+| `F1` | Open or toggle Keybindings modal |
 
-Standard editor keys (`Ctrl+Z`, `Ctrl+Y` / `Ctrl+Shift+Z`, `Ctrl+C`, `Ctrl+A`) work natively as expected.
+Standard editor controls (`Ctrl+Z`, `Ctrl+Y`, `Ctrl+Shift+Z`, `Ctrl+C`, `Ctrl+V`, `Ctrl+X`, `Ctrl+A`) remain active inside the editor at all times.
+
+---
 
 ## Architecture
 
-Stroka keeps zero external frontend runtime UI/i18n frameworks, separating shell orchestration from state machines and platform syscalls:
+Stroka enforces `unsafe_code = "forbid"`, strict `clippy::pedantic`, zero `unwrap`/`expect`/`panic` in runtime paths, and clean module boundaries:
 
 ```text
 src/
-  main.ts              App shell, titlebar, panels, preferences, and hotkey routing
-  editorController.ts  Closed editor state machine, IME guards, clipboard export, stats
-  editorHistory.ts     Bounded word/transform Undo/Redo stack
-  translit.ts          O(N) translit.ru ("Osnovnoj") engine and incremental diffing
-  i18n/                Zero-dependency CLDR plural engine + en/hu/ru locales
-  languageMenu.ts      Keyboard-navigable locale popover with inline SVG flags
-  shortcutsModal.ts    Minimal 4-row keyboard shortcuts dialog + global hotkey warning
-  keyboard.ts          Focus-preserving Russian on-screen keyboard
-  theme.ts             External user theme watcher and CSS sanitizer
-  platform.ts          Typed Tauri IPC / Web fallback boundary
-  windowDrag.ts        RAF-throttled frameless window drag controller
-  logger.ts            Structured frontend logging and global error forwarding
-src-tauri/src/
-  lib.rs               App setup, system tray menu localization, single-instance & shortcuts
-  window_ops.rs        Always-on-top enforcement, monitor bounds recovery, drag state
-  theme.rs             Multi-path user theme discovery with size guard
-  logger.rs            UTC timestamped rotating disk logger
+  main.rs              iced daemon entrypoint, window lifecycle, event routing
+  lib.rs               Core domain exports
+  translit.rs          O(1) live patch + O(N) translit.ru ("Osnovnoj") engine
+  editor_bridge.rs     iced TextEditor bridge, UTF-8 cursor sync, cached metrics
+  history.rs           Bounded 100-step word/burst Undo/Redo stack
+  keybindings.rs       Table-driven shortcuts, conflict validator, physical-key matching
+  keyboard.rs          33-letter Russian ЙЦУКЕН virtual keyboard layout
+  i18n.rs              Embedded en/hu/ru dictionaries, CLDR plurals, number grouping
+  prefs.rs             Non-blocking coalesced prefs.json background writer
+  theme.rs             Dark/Light tokens, CSS override parser, 1s theme.css watcher
+  css_color.rs         Zero-dependency CSS hex/rgb/rgba/color-mix parser
+  desktop.rs           System tray, global-hotkey live rebinding, clipboard, PNG icons
+  autostart.rs         Safe Windows Run registry & XDG .desktop login autostart
+  logger.rs            Async 1 MiB x 3 rotating UTC disk logger (stroka.log)
+  ui/
+    mod.rs             Workspace layout, auto-expanding editor, 8-way resize handles
+    titlebar.rs        Draggable chrome (4px drag threshold), anchored menus
+    overlays.rs        Interactive Keybindings capture modal & About modal
+    styles.rs          Cached SVG handles, themed buttons, custom pill scrollbar
 ```
 
-## Development
+---
+
+## Build & Run
 
 ### Prerequisites
 
-- **Node.js** (20+) and `npm`
-- **Rust** stable toolchain (`cargo`, `rustfmt`, `clippy`)
-- **Tauri v2 system dependencies** (WebView2 on Windows; WebKitGTK + `libayatana-appindicator` on Linux)
+- Stable **Rust** toolchain (`rustc`, `cargo`, `rustfmt`, `clippy`)
+- On Linux: standard tray/clipboard/Wayland/X11 system libs (`libdbus`, `libxkbcommon`, Wayland/X11 client dev packages)
 
-### Setup & Run
-
-```bash
-# Install frontend and E2E dependencies
-npm install
-
-# Run Stroka desktop app in dev mode with hot-reload
-npm run tauri dev
-```
-
-### Verification Suite
-
-Stroka enforces strict static checks, unit tests (Vitest + Cargo), and real Chromium Playwright E2E scenarios (`tests/e2e/scenarios.e2e.mjs` covering 35 end-to-end flows):
+### Commands
 
 ```bash
-# Typecheck + ESLint + Stylelint + Knip + Vitest + rustfmt + clippy (-D warnings)
-npm run check
+# Run in development mode (start hidden with --minimized)
+cargo run --release
+cargo run -- --minimized
 
-# Rust unit and integration tests
-cargo test --manifest-path src-tauri/Cargo.toml
+# Format, lint cleanly (-D warnings), and run all 38 unit tests
+cargo fmt --all -- --check
+cargo clippy --all-targets -- -D warnings
+cargo test
 
-# Production bundle + 35 browser E2E scenarios
-npm run build
-npm run test:e2e
+# Build release binary for host OS
+cargo build --release
+
+# Build Linux release artifact (also works from WSL2 on Windows)
+./scripts/build-linux.sh
 ```
 
-### Packaging
-
-```bash
-# Build native installer / binary for current host OS
-npm run tauri build
-
-# Cross-build Linux package from Windows WSL (Ubuntu)
-npm run build:linux
-```
+---
 
 ## Custom User Themes
 
-Drop a CSS file overriding Stroka's `:root` design tokens (defined in [`src/styles/tokens.css`](./src/styles/tokens.css)) into:
+Create or drop a `theme.css` overriding Stroka's `:root` tokens into the first matching location:
 
 - `$XDG_CONFIG_HOME/stroka/theme.css`
 - `~/.config/stroka/theme.css`
-- Or your OS-specific Tauri `app_config_dir()/theme.css`
+- Platform config directory shown inside `About Stroka` (for example `%APPDATA%\swaya\stroka\config\theme.css` on Windows)
 
-Stroka reloads the file automatically whenever the window opens or gains focus. For desktop environment automation on Linux/Hyprland, ready-to-use templates live in [`noctalia/stroka/`](./noctalia/stroka/README.md).
+Stroka monitors candidate paths every second and updates colors live without restarting. Ready-to-use Noctalia dynamic templates live in [`noctalia/stroka/`](./noctalia/stroka/README.md).
 
-## License & Contributing
+---
 
-Stroka is open source software licensed under the [MIT License](./LICENSE) at [stargate91/Stroka-translit](https://github.com/stargate91/Stroka-translit). See [CHANGELOG.md](./CHANGELOG.md) for release history. Bug reports, feature discussions, translations, and pull requests are welcome.
+## License
 
+Open source under the [MIT License](./LICENSE) at [stargate91/Stroka-translit](https://github.com/stargate91/Stroka-translit). See [CHANGELOG.md](./CHANGELOG.md) for release notes.
