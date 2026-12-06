@@ -1,3 +1,4 @@
+import { logWarn } from '../logger';
 import en from './locales/en.json';
 
 type TranslationDictionary = typeof en;
@@ -41,7 +42,11 @@ export function t(
   params?: Readonly<Record<string, string | number>>,
 ): string {
   const dict = LOCALES[activeLocale];
-  const template = resolvePath(dict, key) ?? resolvePath(LOCALES.en, key) ?? key;
+  const resolved = resolvePath(dict, key) ?? resolvePath(LOCALES.en, key);
+  if (resolved === undefined) {
+    logWarn('i18n', `Missing translation key: ${key}`);
+  }
+  const template = resolved ?? key;
   if (!params) {
     return template;
   }

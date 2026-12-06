@@ -1,3 +1,5 @@
+import { logWarn } from './logger';
+
 export interface AppPrefs {
   liveEnabled: boolean;
   showKeyboard: boolean;
@@ -23,7 +25,8 @@ const DEFAULT_PREFS: AppPrefs = {
 function getDefaultStorage(): KeyValueStorage | null {
   try {
     return typeof localStorage !== 'undefined' ? localStorage : null;
-  } catch {
+  } catch (err) {
+    logWarn('prefs', 'localStorage is unavailable', err);
     return null;
   }
 }
@@ -46,8 +49,8 @@ export function loadPrefs(storage: KeyValueStorage | null = getDefaultStorage())
         alwaysOnTop: parsed.alwaysOnTop ?? DEFAULT_PREFS.alwaysOnTop,
       };
     }
-  } catch {
-    // Ignore corrupt JSON in storage
+  } catch (err) {
+    logWarn('prefs', 'Failed to load stored preferences; falling back to defaults', err);
   }
   return { ...DEFAULT_PREFS };
 }
@@ -64,8 +67,8 @@ export function savePrefs(
   }
   try {
     storage.setItem(PREFS_KEY, JSON.stringify(prefs));
-  } catch {
-    // Ignore storage quota or security errors
+  } catch (err) {
+    logWarn('prefs', 'Failed to persist preferences', err);
   }
 }
 

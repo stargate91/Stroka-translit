@@ -12,7 +12,8 @@
   flex-direction: column;
   gap: var(--space-lg);
   min-height: 0;
-  padding: var(--space-xl) var(--space-2xl) var(--space-2xl);
+  padding: var(--space-xl) var(--space-2xl) var(--space-md);
+  overflow: hidden auto;
 }
 
 .brand-badge {
@@ -131,9 +132,12 @@
 .footer-bar {
   display: flex;
   flex-wrap: wrap;
+  flex-shrink: 0;
   justify-content: space-between;
   align-items: center;
   gap: var(--space-lg);
+  padding: var(--space-lg) var(--space-2xl) var(--space-3xl);
+  border-top: 1px solid var(--border-subtle);
 }
 
 .footer-meta {

@@ -1,0 +1,26 @@
+/* Noctalia Shell theme template for Stroka (https://github.com/stargate91/Stroka-translit) */
+
+:root {
+  --bg-app: {{colors.background.default.hex}};
+  --bg-surface: {{colors.surface_container_low.default.hex}};
+  --bg-surface-2: {{colors.surface_container.default.hex}};
+  --bg-hover: {{colors.surface_container_high.default.hex}};
+  --bg-accent: {{colors.primary.default.hex}};
+  --bg-accent-hover: color-mix(in srgb, {{colors.primary.default.hex}} 88%, {{colors.on_primary.default.hex}});
+  --bg-accent-soft: color-mix(in srgb, {{colors.primary.default.hex}} 16%, transparent);
+  --bg-tooltip: {{colors.surface_container_highest.default.hex}};
+  --bg-danger-soft: color-mix(in srgb, {{colors.error.default.hex}} 20%, transparent);
+  --bg-success-soft: color-mix(in srgb, {{colors.tertiary.default.hex}} 18%, transparent);
+  --border-subtle: color-mix(in srgb, {{colors.on_surface.default.hex}} 10%, transparent);
+  --border-strong: color-mix(in srgb, {{colors.on_surface.default.hex}} 22%, transparent);
+  --border-accent: color-mix(in srgb, {{colors.primary.default.hex}} 55%, transparent);
+  --border-success: color-mix(in srgb, {{colors.tertiary.default.hex}} 50%, transparent);
+  --ring-focus: 0 0 0 2px color-mix(in srgb, {{colors.primary.default.hex}} 28%, transparent);
+  --color-on-accent: {{colors.on_primary.default.hex}};
+  --text-primary: {{colors.on_surface.default.hex}};
+  --text-accent: {{colors.primary.default.hex}};
+  --text-muted: {{colors.on_surface_variant.default.hex}};
+  --text-danger: {{colors.error.default.hex}};
+  --text-success: {{colors.tertiary.default.hex}};
+}
+

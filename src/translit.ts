@@ -1,126 +1,186 @@
-interface RulePair {
-  from: string;
-  to: string;
+interface SuffixReplacement {
+  prefix: string;
+  out: string;
 }
 
-const COMMON_COMBOS: readonly RulePair[] = [
-  // Four-letter & three-letter Cyrillic combinations (already-converted prefix + new char, or batch)
-  { from: 'шч', to: 'щ' }, // sh + ch -> щ
-  { from: 'Шч', to: 'Щ' },
-  { from: 'ШЧ', to: 'Щ' },
-  { from: 'сч', to: 'щ' }, // s + ch -> щ (translit.ru standard)
-  { from: 'Сч', to: 'Щ' },
-  { from: 'СЧ', to: 'Щ' },
-  { from: 'шх', to: 'щ' }, // sh + h -> щ
-  { from: 'Шх', to: 'Щ' },
-  { from: 'ШХ', to: 'Щ' },
-
-  // Digraphs formed live from Cyrillic prefix + newly converted Cyrillic or Latin
-  { from: 'зх', to: 'ж' }, // z + h -> ж
-  { from: 'Зх', to: 'Ж' },
-  { from: 'ЗХ', to: 'Ж' },
-  { from: 'кх', to: 'х' }, // k + h -> х
-  { from: 'Кх', to: 'Х' },
-  { from: 'КХ', to: 'Х' },
-  { from: 'тс', to: 'ц' }, // t + s -> ц
-  { from: 'Тс', to: 'Ц' },
-  { from: 'ТС', to: 'Ц' },
-  { from: 'цх', to: 'ч' }, // c + h -> ч
-  { from: 'Цх', to: 'Ч' },
-  { from: 'ЦХ', to: 'Ч' },
-  { from: 'сх', to: 'ш' }, // s + h -> ш
-  { from: 'Сх', to: 'Ш' },
-  { from: 'СХ', to: 'Ш' },
-  { from: 'ех', to: 'э' }, // e + h -> э
-  { from: 'Ех', to: 'Э' },
-  { from: 'ЕХ', to: 'Э' },
-
-  // Y- / J- iotated vowels
-  { from: 'ыа', to: 'я' }, // y + a -> я
-  { from: 'Ыа', to: 'Я' },
-  { from: 'ЫА', to: 'Я' },
-  { from: 'ыо', to: 'ё' }, // y + o -> ё
-  { from: 'Ыо', to: 'Ё' },
-  { from: 'ЫО', to: 'Ё' },
-  { from: 'ыу', to: 'ю' }, // y + u -> ю
-  { from: 'Ыу', to: 'Ю' },
-  { from: 'ЫУ', to: 'Ю' },
-  { from: 'ые', to: 'э' }, // y + e -> э
-  { from: 'Ые', to: 'Э' },
-  { from: 'ЫЕ', to: 'Э' },
-
-  { from: 'йа', to: 'я' }, // j + a -> я
-  { from: 'Йа', to: 'Я' },
-  { from: 'ЙА', to: 'Я' },
-  { from: 'йо', to: 'ё' }, // j + o -> ё
-  { from: 'Йо', to: 'Ё' },
-  { from: 'ЙО', to: 'Ё' },
-  { from: 'йу', to: 'ю' }, // j + u -> ю
-  { from: 'Йу', to: 'Ю' },
-  { from: 'ЙУ', to: 'Ю' },
-  { from: 'йе', to: 'э' }, // j + e -> э
-  { from: 'Йе', to: 'Э' },
-  { from: 'ЙЕ', to: 'Э' },
-
-  // Signs: '' -> ъ, ь + ' -> ъ
-  { from: "ь'", to: 'ъ' },
-  { from: "Ь'", to: 'Ъ' },
-  { from: 'ьь', to: 'ъ' },
-  { from: 'Ьь', to: 'Ъ' },
-  { from: 'ЬЬ', to: 'Ъ' },
-];
-
-const LATIN_TO_CYR_SINGLE: Readonly<Record<string, string>> = {
-  a: 'а', A: 'А',
-  b: 'б', B: 'Б',
-  v: 'в', V: 'В',
-  g: 'г', G: 'Г',
-  d: 'д', D: 'Д',
-  e: 'е', E: 'Е',
-  z: 'з', Z: 'З',
-  i: 'и', I: 'И',
-  j: 'й', J: 'Й',
-  k: 'к', K: 'К',
-  l: 'л', L: 'Л',
-  m: 'м', M: 'М',
-  n: 'н', N: 'Н',
-  o: 'о', O: 'О',
-  p: 'п', P: 'П',
-  r: 'р', R: 'Р',
-  s: 'с', S: 'С',
-  t: 'т', T: 'Т',
-  u: 'у', U: 'У',
-  f: 'ф', F: 'Ф',
-  h: 'х', H: 'Х',
-  x: 'х', X: 'Х',
-  c: 'ц', C: 'Ц',
-  w: 'щ', W: 'Щ',
-  y: 'ы', Y: 'Ы',
-  q: 'я', Q: 'Я',
-  "'": 'ь',
-  '#': 'ъ',
+const SUFFIX_RULES: Readonly<Record<string, readonly SuffixReplacement[]>> = {
+  a: [
+    { prefix: 'й+', out: 'йа' },
+    { prefix: 'ы+', out: 'ыа' },
+    { prefix: 'Й+', out: 'Йа' },
+    { prefix: 'Ы+', out: 'Ыа' },
+    { prefix: 'й', out: 'я' },
+    { prefix: 'ы', out: 'я' },
+    { prefix: 'Й', out: 'Я' },
+    { prefix: 'Ы', out: 'Я' },
+    { prefix: '', out: 'а' },
+  ],
+  A: [
+    { prefix: 'Й+', out: 'ЙА' },
+    { prefix: 'Ы+', out: 'ЫА' },
+    { prefix: 'Й', out: 'Я' },
+    { prefix: 'Ы', out: 'Я' },
+    { prefix: '', out: 'А' },
+  ],
+  b: [{ prefix: '', out: 'б' }],
+  B: [{ prefix: '', out: 'Б' }],
+  v: [{ prefix: '', out: 'в' }],
+  V: [{ prefix: '', out: 'В' }],
+  g: [{ prefix: '', out: 'г' }],
+  G: [{ prefix: '', out: 'Г' }],
+  d: [{ prefix: '', out: 'д' }],
+  D: [{ prefix: '', out: 'Д' }],
+  e: [
+    { prefix: 'й+', out: 'йе' },
+    { prefix: 'Й+', out: 'Йе' },
+    { prefix: 'й', out: 'э' },
+    { prefix: 'Й', out: 'Э' },
+    { prefix: '', out: 'е' },
+  ],
+  E: [
+    { prefix: 'Й+', out: 'ЙЕ' },
+    { prefix: 'Й', out: 'Э' },
+    { prefix: '', out: 'Е' },
+  ],
+  o: [
+    { prefix: 'й+', out: 'йо' },
+    { prefix: 'ы+', out: 'ыо' },
+    { prefix: 'Й+', out: 'Йо' },
+    { prefix: 'Ы+', out: 'Ыо' },
+    { prefix: 'й', out: 'ё' },
+    { prefix: 'ы', out: 'ё' },
+    { prefix: 'Й', out: 'Ё' },
+    { prefix: 'Ы', out: 'Ё' },
+    { prefix: '', out: 'о' },
+  ],
+  O: [
+    { prefix: 'Й+', out: 'ЙО' },
+    { prefix: 'Ы+', out: 'ЫО' },
+    { prefix: 'Й', out: 'Ё' },
+    { prefix: 'Ы', out: 'Ё' },
+    { prefix: '', out: 'О' },
+  ],
+  ö: [{ prefix: '', out: 'ё' }],
+  Ö: [{ prefix: '', out: 'Ё' }],
+  h: [
+    { prefix: 'сх+', out: 'схх' },
+    { prefix: 'Сх+', out: 'Схх' },
+    { prefix: 'сх', out: 'щ' },
+    { prefix: 'Сх', out: 'Щ' },
+    { prefix: 'з+', out: 'зх' },
+    { prefix: 'ц+', out: 'цх' },
+    { prefix: 'с+', out: 'сх' },
+    { prefix: 'ш+', out: 'шх' },
+    { prefix: 'З+', out: 'Зх' },
+    { prefix: 'Ц+', out: 'Цх' },
+    { prefix: 'С+', out: 'Сх' },
+    { prefix: 'Ш+', out: 'Шх' },
+    { prefix: 'з', out: 'ж' },
+    { prefix: 'ц', out: 'ч' },
+    { prefix: 'с', out: 'ш' },
+    { prefix: 'ш', out: 'щ' },
+    { prefix: 'З', out: 'Ж' },
+    { prefix: 'Ц', out: 'Ч' },
+    { prefix: 'С', out: 'Ш' },
+    { prefix: 'Ш', out: 'Щ' },
+    { prefix: '', out: 'х' },
+  ],
+  H: [
+    { prefix: 'СХ+', out: 'СХХ' },
+    { prefix: 'СХ', out: 'Щ' },
+    { prefix: 'З+', out: 'ЗХ' },
+    { prefix: 'Ц+', out: 'ЦХ' },
+    { prefix: 'С+', out: 'СХ' },
+    { prefix: 'Ш+', out: 'ШХ' },
+    { prefix: 'З', out: 'Ж' },
+    { prefix: 'Ц', out: 'Ч' },
+    { prefix: 'С', out: 'Ш' },
+    { prefix: 'Ш', out: 'Щ' },
+    { prefix: '', out: 'Х' },
+  ],
+  z: [
+    { prefix: 'тв+', out: 'твз' },
+    { prefix: 'мй+', out: 'мйз' },
+    { prefix: 'Тв+', out: 'Твз' },
+    { prefix: 'Мй+', out: 'Мйз' },
+    { prefix: 'тв', out: 'ъ' },
+    { prefix: 'мй', out: 'ь' },
+    { prefix: 'Тв', out: 'Ъ' },
+    { prefix: 'Мй', out: 'Ь' },
+    { prefix: '', out: 'з' },
+  ],
+  Z: [
+    { prefix: 'ТВ+', out: 'ТВЗ' },
+    { prefix: 'МЙ+', out: 'МЙЗ' },
+    { prefix: 'ТВ', out: 'Ъ' },
+    { prefix: 'МЙ', out: 'Ь' },
+    { prefix: '', out: 'З' },
+  ],
+  i: [{ prefix: '', out: 'и' }],
+  I: [{ prefix: '', out: 'И' }],
+  j: [{ prefix: '', out: 'й' }],
+  J: [{ prefix: '', out: 'Й' }],
+  k: [{ prefix: '', out: 'к' }],
+  K: [{ prefix: '', out: 'К' }],
+  l: [{ prefix: '', out: 'л' }],
+  L: [{ prefix: '', out: 'Л' }],
+  m: [{ prefix: '', out: 'м' }],
+  M: [{ prefix: '', out: 'М' }],
+  n: [{ prefix: '', out: 'н' }],
+  N: [{ prefix: '', out: 'Н' }],
+  p: [{ prefix: '', out: 'п' }],
+  P: [{ prefix: '', out: 'П' }],
+  r: [{ prefix: '', out: 'р' }],
+  R: [{ prefix: '', out: 'Р' }],
+  s: [{ prefix: '', out: 'с' }],
+  S: [{ prefix: '', out: 'С' }],
+  t: [{ prefix: '', out: 'т' }],
+  T: [{ prefix: '', out: 'Т' }],
+  u: [
+    { prefix: 'й+', out: 'йу' },
+    { prefix: 'ы+', out: 'ыу' },
+    { prefix: 'Й+', out: 'Йу' },
+    { prefix: 'Ы+', out: 'Ыу' },
+    { prefix: 'й', out: 'ю' },
+    { prefix: 'ы', out: 'ю' },
+    { prefix: 'Й', out: 'Ю' },
+    { prefix: 'Ы', out: 'Ю' },
+    { prefix: '', out: 'у' },
+  ],
+  U: [
+    { prefix: 'Й+', out: 'ЙУ' },
+    { prefix: 'Ы+', out: 'ЫУ' },
+    { prefix: 'Й', out: 'Ю' },
+    { prefix: 'Ы', out: 'Ю' },
+    { prefix: '', out: 'У' },
+  ],
+  f: [{ prefix: '', out: 'ф' }],
+  F: [{ prefix: '', out: 'Ф' }],
+  x: [{ prefix: '', out: 'х' }],
+  X: [{ prefix: '', out: 'Х' }],
+  c: [{ prefix: '', out: 'ц' }],
+  C: [{ prefix: '', out: 'Ц' }],
+  w: [{ prefix: '', out: 'щ' }],
+  W: [{ prefix: '', out: 'Щ' }],
+  '#': [
+    { prefix: 'ъ+', out: 'ъъ' },
+    { prefix: 'ъ', out: 'Ъ' },
+    { prefix: '', out: 'ъ' },
+  ],
+  y: [{ prefix: '', out: 'ы' }],
+  Y: [{ prefix: '', out: 'Ы' }],
+  "'": [
+    { prefix: 'ь+', out: 'ьь' },
+    { prefix: 'ь', out: 'Ь' },
+    { prefix: '', out: 'ь' },
+  ],
+  ä: [{ prefix: '', out: 'э' }],
+  Ä: [{ prefix: '', out: 'Э' }],
+  ü: [{ prefix: '', out: 'ю' }],
+  Ü: [{ prefix: '', out: 'Ю' }],
+  q: [{ prefix: '', out: 'я' }],
+  Q: [{ prefix: '', out: 'Я' }],
 };
-
-const BATCH_LATIN_TOKENS: readonly RulePair[] = [
-  { from: 'shch', to: 'щ' }, { from: 'Shch', to: 'Щ' }, { from: 'SHCH', to: 'Щ' },
-  { from: 'sch', to: 'щ' }, { from: 'Sch', to: 'Щ' }, { from: 'SCH', to: 'Щ' },
-  { from: 'shh', to: 'щ' }, { from: 'Shh', to: 'Щ' }, { from: 'SHH', to: 'Щ' },
-  { from: 'zh', to: 'ж' }, { from: 'Zh', to: 'Ж' }, { from: 'ZH', to: 'Ж' },
-  { from: 'kh', to: 'х' }, { from: 'Kh', to: 'Х' }, { from: 'KH', to: 'Х' },
-  { from: 'ts', to: 'ц' }, { from: 'Ts', to: 'Ц' }, { from: 'TS', to: 'Ц' },
-  { from: 'ch', to: 'ч' }, { from: 'Ch', to: 'Ч' }, { from: 'CH', to: 'Ч' },
-  { from: 'sh', to: 'ш' }, { from: 'Sh', to: 'Ш' }, { from: 'SH', to: 'Ш' },
-  { from: 'eh', to: 'э' }, { from: 'Eh', to: 'Э' }, { from: 'EH', to: 'Э' },
-  { from: 'ya', to: 'я' }, { from: 'Ya', to: 'Я' }, { from: 'YA', to: 'Я' },
-  { from: 'yo', to: 'ё' }, { from: 'Yo', to: 'Ё' }, { from: 'YO', to: 'Ё' },
-  { from: 'yu', to: 'ю' }, { from: 'Yu', to: 'Ю' }, { from: 'YU', to: 'Ю' },
-  { from: 'ye', to: 'э' }, { from: 'Ye', to: 'Э' }, { from: 'YE', to: 'Э' },
-  { from: 'ja', to: 'я' }, { from: 'Ja', to: 'Я' }, { from: 'JA', to: 'Я' },
-  { from: 'jo', to: 'ё' }, { from: 'Jo', to: 'Ё' }, { from: 'JO', to: 'Ё' },
-  { from: 'ju', to: 'ю' }, { from: 'Ju', to: 'Ю' }, { from: 'JU', to: 'Ю' },
-  { from: 'je', to: 'э' }, { from: 'Je', to: 'Э' }, { from: 'JE', to: 'Э' },
-  { from: "''", to: 'ъ' },
-];
 
 const CYR_TO_LAT: Readonly<Record<string, string>> = {
   а: 'a', А: 'A',
@@ -129,7 +189,7 @@ const CYR_TO_LAT: Readonly<Record<string, string>> = {
   г: 'g', Г: 'G',
   д: 'd', Д: 'D',
   е: 'e', Е: 'E',
-  ё: 'yo', Ё: 'Yo',
+  ё: 'jo', Ё: 'Jo',
   ж: 'zh', Ж: 'Zh',
   з: 'z', З: 'Z',
   и: 'i', И: 'I',
@@ -145,43 +205,50 @@ const CYR_TO_LAT: Readonly<Record<string, string>> = {
   т: 't', Т: 'T',
   у: 'u', У: 'U',
   ф: 'f', Ф: 'F',
-  х: 'kh', Х: 'Kh',
-  ц: 'ts', Ц: 'Ts',
+  х: 'h', Х: 'H',
+  ц: 'c', Ц: 'C',
   ч: 'ch', Ч: 'Ch',
   ш: 'sh', Ш: 'Sh',
-  щ: 'shch', Щ: 'Shch',
-  ъ: '#', Ъ: '#',
+  щ: 'shh', Щ: 'Shh',
+  ъ: '#', Ъ: '##',
   ы: 'y', Ы: 'Y',
-  ь: "'", Ь: "'",
-  э: 'eh', Э: 'Eh',
-  ю: 'yu', Ю: 'Yu',
-  я: 'ya', Я: 'Ya',
+  ь: "'", Ь: "''",
+  э: 'je', Э: 'Je',
+  ю: 'ju', Ю: 'Ju',
+  я: 'ja', Я: 'Ja',
 };
-
-const BATCH_LATIN_MAP: Readonly<Record<string, string>> = Object.fromEntries(
-  BATCH_LATIN_TOKENS.map(({ from, to }) => [from, to]),
-);
-
-// Longest-first alternation matching multi-char tokens or a single Latin/sign character in one pass
-const BATCH_LATIN_RE = new RegExp(
-  `${BATCH_LATIN_TOKENS.map((t) => t.from).join('|')}|[a-zA-Z'#]`,
-  'g',
-);
 
 const CYR_TO_LAT_RE = /[а-яА-ЯёЁ]/g;
 
-/**
- * Convert an entire Latin string to Cyrillic in a single O(N) pass using longest-match rules.
- */
-export function latinToCyrillic(input: string): string {
-  return input.replace(
-    BATCH_LATIN_RE,
-    (token) => BATCH_LATIN_MAP[token] ?? LATIN_TO_CYR_SINGLE[token] ?? token,
-  );
+function stepChar(acc: string, ch: string): string {
+  const rules = SUFFIX_RULES[ch];
+  if (!rules) {
+    return acc + ch;
+  }
+  for (const { prefix, out } of rules) {
+    if (!prefix) {
+      return acc + out;
+    }
+    if (acc.endsWith(prefix)) {
+      return acc.slice(0, acc.length - prefix.length) + out;
+    }
+  }
+  return acc + ch;
 }
 
 /**
- * Convert Cyrillic text back into Latin transliteration in a single O(N) pass.
+ * Convert an entire Latin string to Cyrillic following translit.ru ("Основной") rules in O(N).
+ */
+export function latinToCyrillic(input: string): string {
+  let out = '';
+  for (const ch of input) {
+    out = stepChar(out, ch);
+  }
+  return out;
+}
+
+/**
+ * Convert Cyrillic text back into translit.ru ("Основной") Latin transliteration in a single O(N) pass.
  */
 export function cyrillicToLatin(input: string): string {
   return input.replace(CYR_TO_LAT_RE, (ch) => CYR_TO_LAT[ch] ?? ch);
@@ -193,46 +260,42 @@ export interface LiveTranslitResult {
 }
 
 /**
- * Apply transliteration incrementally only to newly inserted characters right before `cursorPos`,
- * collapsing Cyrillic digraph/trigraph combos (`с`+`h`→`ш`, `ш`+`ч`→`щ`, `ы`+`а`→`я`, `ь`+`'`→`ъ`)
- * over a bounded 2-character lookbehind window while preserving the exact caret position.
+ * Apply translit.ru incremental transliteration only to newly inserted characters before `cursorPos`,
+ * preserving exact caret position and bounded 3-character lookbehind for combos (`shh`, `tvz`, `mjz`, `j+o`).
  */
 export function applyLiveTranslit(
   prevValue: string,
   nextValue: string,
   cursorPos: number,
 ): LiveTranslitResult {
-  const insertedLen = nextValue.length - prevValue.length;
-  // Deletion or no net insertion: leave text and cursor untouched
-  if (insertedLen <= 0 || cursorPos <= 0) {
+  let prefixLen = 0;
+  const maxPrefix = Math.min(prevValue.length, nextValue.length);
+  while (prefixLen < maxPrefix && prevValue[prefixLen] === nextValue[prefixLen]) {
+    prefixLen += 1;
+  }
+
+  let suffixLen = 0;
+  const maxSuffix = Math.min(prevValue.length - prefixLen, nextValue.length - prefixLen);
+  while (
+    suffixLen < maxSuffix &&
+    prevValue[prevValue.length - 1 - suffixLen] === nextValue[nextValue.length - 1 - suffixLen]
+  ) {
+    suffixLen += 1;
+  }
+
+  const inserted = nextValue.slice(prefixLen, nextValue.length - suffixLen);
+  if (!inserted || cursorPos < prefixLen) {
     return { value: nextValue, cursor: cursorPos };
   }
 
-  const insertStart = Math.max(0, cursorPos - insertedLen);
-  const insertedRaw = nextValue.slice(insertStart, cursorPos);
+  // Up to 3 chars lookbehind covers `сх+h`, `тв+z`, `мй+z` without re-scanning the entire buffer.
+  const lookbackStart = Math.max(0, prefixLen - 3);
+  const prefixKeep = nextValue.slice(0, lookbackStart);
+  let tail = nextValue.slice(lookbackStart, prefixLen);
+  const after = nextValue.slice(prefixLen + inserted.length);
 
-  // If user pasted multiple chars, convert the whole inserted slice via batch longest-match first
-  const convertedInsert =
-    insertedRaw.length > 1
-      ? latinToCyrillic(insertedRaw)
-      : (LATIN_TO_CYR_SINGLE[insertedRaw] ?? insertedRaw);
-
-  // Combos only merge across at most 2 preceding characters, keeping live edits O(1) in tail work
-  const lookbehindStart = Math.max(0, insertStart - 2);
-  const prefixKeep = nextValue.slice(0, lookbehindStart);
-  const after = nextValue.slice(cursorPos);
-
-  let tail = nextValue.slice(lookbehindStart, insertStart) + convertedInsert;
-  let merged = true;
-  while (merged) {
-    merged = false;
-    for (const { from, to } of COMMON_COMBOS) {
-      if (tail.endsWith(from)) {
-        tail = tail.slice(0, -from.length) + to;
-        merged = true;
-        break;
-      }
-    }
+  for (const ch of inserted) {
+    tail = stepChar(tail, ch);
   }
 
   const finalValue = prefixKeep + tail + after;
@@ -241,18 +304,19 @@ export function applyLiveTranslit(
 }
 
 export const MAPPING_HINTS: readonly { lat: string; cyr: string }[] = [
+  { lat: 'jo / yo / ö', cyr: 'ё' },
   { lat: 'zh', cyr: 'ж' },
-  { lat: 'kh', cyr: 'х' },
-  { lat: 'ts / c', cyr: 'ц' },
+  { lat: 'h / x', cyr: 'х' },
+  { lat: 'c', cyr: 'ц' },
   { lat: 'ch', cyr: 'ч' },
   { lat: 'sh', cyr: 'ш' },
-  { lat: 'shch / w', cyr: 'щ' },
-  { lat: 'yo / jo', cyr: 'ё' },
-  { lat: 'yu / ju', cyr: 'ю' },
-  { lat: 'ya / ja / q', cyr: 'я' },
-  { lat: 'eh / ye / je', cyr: 'э' },
+  { lat: 'shh / w', cyr: 'щ' },
+  { lat: '# / tvz', cyr: 'ъ' },
+  { lat: '##', cyr: 'Ъ' },
   { lat: 'y', cyr: 'ы' },
-  { lat: 'j', cyr: 'й' },
-  { lat: "'", cyr: 'ь' },
-  { lat: "'' / #", cyr: 'ъ' },
+  { lat: "' / mjz", cyr: 'ь' },
+  { lat: "''", cyr: 'Ь' },
+  { lat: 'je / ä', cyr: 'э' },
+  { lat: 'ju / yu / ü', cyr: 'ю' },
+  { lat: 'ja / ya / q', cyr: 'я' },
 ];

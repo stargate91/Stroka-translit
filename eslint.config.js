@@ -5,7 +5,7 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    ignores: ['dist/**', 'src-tauri/**', '*.config.js', 'vite.config.ts'],
+    ignores: ['dist/**', 'src-tauri/**', '*.config.js', 'vite.config.ts', 'tests/e2e/**'],
   },
   js.configs.recommended,
   ...tseslint.configs.strictTypeChecked,

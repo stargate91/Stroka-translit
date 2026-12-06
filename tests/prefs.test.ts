@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { type KeyValueStorage, loadPrefs, savePrefs } from './prefs';
+import { type KeyValueStorage, loadPrefs, savePrefs } from '../src/prefs';
 
 function createMemoryStorage(initial: Record<string, string> = {}): KeyValueStorage {
   const map = new Map<string, string>(Object.entries(initial));

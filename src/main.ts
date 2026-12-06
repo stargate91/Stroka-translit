@@ -4,6 +4,7 @@ import './style.css';
 import strokaLogoSvg from './assets/stroka-logo.svg?raw';
 import { t } from './i18n';
 import { createVirtualKeyboard } from './keyboard';
+import { installGlobalErrorHandlers, logError, logInfo } from './logger';
 import {
   copyTextToClipboard,
   hideMainWindow,
@@ -14,12 +15,15 @@ import {
   toggleMaximizeMainWindow,
 } from './platform';
 import { loadPrefs, savePrefs } from './prefs';
+import { initThemeSync } from './theme';
+import { initTooltips } from './tooltip';
 import {
   applyLiveTranslit,
   cyrillicToLatin,
   latinToCyrillic,
   MAPPING_HINTS,
 } from './translit';
+import { bindTitlebarDrag } from './windowDrag';
 
 function requireEl<T extends Element>(
   selector: string,
@@ -32,6 +36,9 @@ function requireEl<T extends Element>(
   return el;
 }
 
+installGlobalErrorHandlers();
+initThemeSync();
+
 const prefs = loadPrefs();
 let prevValue = '';
 
@@ -40,28 +47,28 @@ document.title = t('app.documentTitle');
 
 app.innerHTML = `
   <div class="app-shell">
-    <header class="ui-titlebar" data-tauri-drag-region>
-      <div class="ui-titlebar-drag" data-tauri-drag-region>
+    <header id="titlebar" class="ui-titlebar">
+      <div class="ui-titlebar-drag">
         <span class="brand-badge" aria-hidden="true">${strokaLogoSvg}</span>
         <span class="brand-title">${t('app.name')} <span class="brand-sub">· ${t('app.subtitle')}</span></span>
-        <span class="ui-kbd" title="${t('app.hotkeyTitle')}">${t('app.hotkeyBadge')}</span>
+        <span class="ui-kbd" data-tooltip="${t('app.hotkeyTitle')}" data-tooltip-kbd="Ctrl+Alt+T" data-tooltip-side="bottom">${t('app.hotkeyBadge')}</span>
       </div>
       <div class="ui-window-controls">
-        <button id="btn-pin" class="ui-btn ui-btn-ghost ui-btn-win" type="button" title="${t('window.pinTitle')}" aria-label="${t('window.pinAria')}">📌</button>
-        <button id="btn-min" class="ui-btn ui-btn-ghost ui-btn-win" type="button" title="${t('window.minimizeTitle')}" aria-label="${t('window.minimizeAria')}">─</button>
-        <button id="btn-max" class="ui-btn ui-btn-ghost ui-btn-win" type="button" title="${t('window.maximizeTitle')}" aria-label="${t('window.maximizeAria')}">□</button>
-        <button id="btn-close" class="ui-btn ui-btn-ghost ui-btn-win ui-btn-win-close" type="button" title="${t('window.closeTitle')}" aria-label="${t('window.closeAria')}">✕</button>
+        <button id="btn-pin" class="ui-btn ui-btn-ghost ui-btn-win" type="button" data-tooltip="${t('window.pinTitle')}" data-tooltip-side="bottom" aria-label="${t('window.pinAria')}">📌</button>
+        <button id="btn-min" class="ui-btn ui-btn-ghost ui-btn-win" type="button" data-tooltip="${t('window.minimizeTitle')}" data-tooltip-side="bottom" aria-label="${t('window.minimizeAria')}">─</button>
+        <button id="btn-max" class="ui-btn ui-btn-ghost ui-btn-win" type="button" data-tooltip="${t('window.maximizeTitle')}" data-tooltip-side="bottom" aria-label="${t('window.maximizeAria')}">□</button>
+        <button id="btn-close" class="ui-btn ui-btn-ghost ui-btn-win ui-btn-win-close" type="button" data-tooltip="${t('window.closeTitle')}" data-tooltip-kbd="Esc" data-tooltip-side="bottom" aria-label="${t('window.closeAria')}">✕</button>
       </div>
     </header>
 
     <div class="app-body">
       <div class="toolbar">
         <div class="ui-inline">
-          <button id="btn-live" class="ui-btn" type="button" title="${t('toolbar.liveTitle')}">${t('toolbar.liveOn')}</button>
+          <button id="btn-live" class="ui-btn" type="button" data-tooltip="${t('toolbar.liveTitle')}" data-tooltip-kbd="F2">${t('toolbar.liveOn')}</button>
         </div>
         <div class="ui-inline">
-          <button id="btn-hints" class="ui-btn" type="button" title="${t('toolbar.mapTitle')}">${t('toolbar.mapLabel')}</button>
-          <button id="btn-vk" class="ui-btn" type="button" title="${t('toolbar.keysTitle')}">${t('toolbar.keysLabel')}</button>
+          <button id="btn-hints" class="ui-btn" type="button" data-tooltip="${t('toolbar.mapTitle')}">${t('toolbar.mapLabel')}</button>
+          <button id="btn-vk" class="ui-btn" type="button" data-tooltip="${t('toolbar.keysTitle')}">${t('toolbar.keysLabel')}</button>
         </div>
       </div>
 
@@ -87,20 +94,20 @@ app.innerHTML = `
       <section id="panel-vk" class="ui-panel is-hidden" aria-label="${t('toolbar.keysAria')}">
         <div id="vk-container" class="vk-wrap"></div>
       </section>
-
-      <footer class="footer-bar">
-        <div class="footer-meta">
-          <span id="stats">${t('footer.stats', { chars: 0, words: 0 })}</span>
-        </div>
-        <div class="ui-inline">
-          <button id="btn-to-cyr" class="ui-btn" type="button" title="${t('actions.toCyrillicTitle')}">${t('actions.toCyrillic')}</button>
-          <button id="btn-to-lat" class="ui-btn" type="button" title="${t('actions.toLatinTitle')}">${t('actions.toLatin')}</button>
-          <button id="btn-clear" class="ui-btn" type="button" title="${t('actions.clearTitle')}">${t('actions.clear')}</button>
-          <button id="btn-copy" class="ui-btn" type="button" title="${t('actions.copyTitle')}">${t('actions.copy')}</button>
-          <button id="btn-copy-hide" class="ui-btn ui-btn-primary" type="button" title="${t('actions.copyHideTitle')}">${t('actions.copyHide')}</button>
-        </div>
-      </footer>
     </div>
+
+    <footer class="footer-bar">
+      <div class="footer-meta">
+        <span id="stats">${t('footer.stats', { chars: 0, charLabel: t('footer.charMany'), words: 0, wordLabel: t('footer.wordMany') })}</span>
+      </div>
+      <div class="ui-inline">
+        <button id="btn-to-cyr" class="ui-btn" type="button" data-tooltip="${t('actions.toCyrillicTitle')}">${t('actions.toCyrillic')}</button>
+        <button id="btn-to-lat" class="ui-btn" type="button" data-tooltip="${t('actions.toLatinTitle')}">${t('actions.toLatin')}</button>
+        <button id="btn-clear" class="ui-btn" type="button" data-tooltip="${t('actions.clearTitle')}">${t('actions.clear')}</button>
+        <button id="btn-copy" class="ui-btn" type="button" data-tooltip="${t('actions.copyTitle')}" data-tooltip-kbd="Ctrl+Shift+C">${t('actions.copy')}</button>
+        <button id="btn-copy-hide" class="ui-btn ui-btn-primary" type="button" data-tooltip="${t('actions.copyHideTitle')}" data-tooltip-kbd="Ctrl+Enter">${t('actions.copyHide')}</button>
+      </div>
+    </footer>
   </div>
 `;
 
@@ -111,11 +118,13 @@ const btnHints = requireEl('#btn-hints', HTMLButtonElement);
 const btnVk = requireEl('#btn-vk', HTMLButtonElement);
 const btnPin = requireEl('#btn-pin', HTMLButtonElement);
 const btnMax = requireEl('#btn-max', HTMLButtonElement);
+const titlebar = requireEl('#titlebar', HTMLElement);
 const panelHints = requireEl('#panel-hints', HTMLElement);
 const panelVk = requireEl('#panel-vk', HTMLElement);
 const vkContainer = requireEl('#vk-container', HTMLDivElement);
 const btnCopy = requireEl('#btn-copy', HTMLButtonElement);
 const btnCopyHide = requireEl('#btn-copy-hide', HTMLButtonElement);
+const tooltips = initTooltips();
 
 function countWords(text: string): number {
   let words = 0;
@@ -142,9 +151,13 @@ function countWords(text: string): number {
 
 function updateStats(): void {
   const text = editor.value;
+  const chars = text.length;
+  const words = countWords(text);
   statsEl.textContent = t('footer.stats', {
-    chars: text.length,
-    words: countWords(text),
+    chars,
+    charLabel: chars === 1 ? t('footer.charOne') : t('footer.charMany'),
+    words,
+    wordLabel: words === 1 ? t('footer.wordOne') : t('footer.wordMany'),
   });
 }
 
@@ -191,9 +204,12 @@ function syncUi(): void {
 
 function syncMaximizeBtn(maximized: boolean): void {
   btnMax.textContent = maximized ? '❐' : '□';
-  btnMax.title = maximized ? t('window.restoreTitle') : t('window.maximizeTitle');
+  btnMax.dataset['tooltip'] = maximized ? t('window.restoreTitle') : t('window.maximizeTitle');
   btnMax.setAttribute('aria-label', maximized ? t('window.restoreAria') : t('window.maximizeAria'));
+  tooltips.refresh();
 }
+
+const copyFeedbackTimers = new WeakMap<HTMLButtonElement, ReturnType<typeof setTimeout>>();
 
 async function copyText(hideAfter: boolean): Promise<void> {
   const content = editor.value;
@@ -204,16 +220,28 @@ async function copyText(hideAfter: boolean): Promise<void> {
     return;
   }
 
-  await copyTextToClipboard(content);
+  try {
+    await copyTextToClipboard(content);
+  } catch (err) {
+    logError('editor', 'Failed to copy text to clipboard', err);
+    return;
+  }
 
   const targetBtn = hideAfter ? btnCopyHide : btnCopy;
-  const original = targetBtn.textContent || t('actions.copy');
+  const baseLabel = hideAfter ? t('actions.copyHide') : t('actions.copy');
+  const existingTimer = copyFeedbackTimers.get(targetBtn);
+  if (existingTimer !== undefined) {
+    clearTimeout(existingTimer);
+  }
+
   targetBtn.classList.add('is-copied');
   targetBtn.textContent = t('actions.copied');
-  setTimeout(() => {
+  const timerId = setTimeout(() => {
+    copyFeedbackTimers.delete(targetBtn);
     targetBtn.classList.remove('is-copied');
-    targetBtn.textContent = original;
+    targetBtn.textContent = baseLabel;
   }, 900);
+  copyFeedbackTimers.set(targetBtn, timerId);
 
   if (hideAfter) {
     await hideMainWindow();
@@ -290,6 +318,10 @@ window.addEventListener('resize', () => {
   void isMainWindowMaximized().then(syncMaximizeBtn);
 });
 
+bindTitlebarDrag(titlebar, () => {
+  void toggleMaximizeMainWindow().then(syncMaximizeBtn);
+});
+
 requireEl('#btn-close', HTMLButtonElement).addEventListener('click', () => {
   void hideMainWindow();
 });
@@ -326,3 +358,4 @@ updateStats();
 void setAlwaysOnTop(prefs.alwaysOnTop);
 void isMainWindowMaximized().then(syncMaximizeBtn);
 editor.focus();
+logInfo('main', 'Stroka frontend ready');

@@ -1,0 +1,8 @@
+[catalog.stroka]
+name = "Stroka"
+category = "misc"
+
+[templates.stroka]
+input_path = "stroka.css"
+output_path = "$XDG_CONFIG_HOME/stroka/theme.css"
+
