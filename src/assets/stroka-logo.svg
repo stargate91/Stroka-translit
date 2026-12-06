@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="stroka-bg" x1="16" y1="16" x2="496" y2="496" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5B8CFF" />
+      <stop offset="100%" stop-color="#7C5CFF" />
+    </linearGradient>
+  </defs>
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#stroka-bg)" />
+  <path
+    d="M 327.34 159.76 A 96 96 0 1 0 327.34 288.24"
+    stroke="#FFFFFF"
+    stroke-width="52"
+    stroke-linecap="round"
+  />
+  <rect x="150" y="370" width="212" height="36" rx="18" fill="#FFFFFF" fill-opacity="0.92" />
+</svg>
+
