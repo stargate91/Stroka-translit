@@ -1,5 +1,9 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "project": ["src/**/*.ts"],
+  "ignoreDependencies": [
+    "@fontsource-variable/golos-text",
+    "@fontsource/ibm-plex-mono"
+  ],
   "ignoreBinaries": ["wsl"]
 }

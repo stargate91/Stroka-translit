@@ -158,41 +158,33 @@ const CYR_TO_LAT: Readonly<Record<string, string>> = {
   я: 'ya', Я: 'Ya',
 };
 
+const BATCH_LATIN_MAP: Readonly<Record<string, string>> = Object.fromEntries(
+  BATCH_LATIN_TOKENS.map(({ from, to }) => [from, to]),
+);
+
+// Longest-first alternation matching multi-char tokens or a single Latin/sign character in one pass
+const BATCH_LATIN_RE = new RegExp(
+  `${BATCH_LATIN_TOKENS.map((t) => t.from).join('|')}|[a-zA-Z'#]`,
+  'g',
+);
+
+const CYR_TO_LAT_RE = /[а-яА-ЯёЁ]/g;
+
 /**
- * Convert an entire Latin string to Cyrillic using longest-match rules.
+ * Convert an entire Latin string to Cyrillic in a single O(N) pass using longest-match rules.
  */
 export function latinToCyrillic(input: string): string {
-  let out = '';
-  let i = 0;
-
-  while (i < input.length) {
-    let matched = false;
-    for (const { from, to } of BATCH_LATIN_TOKENS) {
-      if (input.startsWith(from, i)) {
-        out += to;
-        i += from.length;
-        matched = true;
-        break;
-      }
-    }
-    if (matched) continue;
-
-    const ch = input.charAt(i);
-    out += LATIN_TO_CYR_SINGLE[ch] ?? ch;
-    i += 1;
-  }
-  return out;
+  return input.replace(
+    BATCH_LATIN_RE,
+    (token) => BATCH_LATIN_MAP[token] ?? LATIN_TO_CYR_SINGLE[token] ?? token,
+  );
 }
 
 /**
- * Convert Cyrillic text back into Latin transliteration.
+ * Convert Cyrillic text back into Latin transliteration in a single O(N) pass.
  */
 export function cyrillicToLatin(input: string): string {
-  let out = '';
-  for (const ch of input) {
-    out += CYR_TO_LAT[ch] ?? ch;
-  }
-  return out;
+  return input.replace(CYR_TO_LAT_RE, (ch) => CYR_TO_LAT[ch] ?? ch);
 }
 
 export interface LiveTranslitResult {
@@ -203,7 +195,7 @@ export interface LiveTranslitResult {
 /**
  * Apply transliteration incrementally only to newly inserted characters right before `cursorPos`,
  * collapsing Cyrillic digraph/trigraph combos (`с`+`h`→`ш`, `ш`+`ч`→`щ`, `ы`+`а`→`я`, `ь`+`'`→`ъ`)
- * while preserving the user's exact caret position during mid-text edits.
+ * over a bounded 2-character lookbehind window while preserving the exact caret position.
  */
 export function applyLiveTranslit(
   prevValue: string,
@@ -225,25 +217,26 @@ export function applyLiveTranslit(
       ? latinToCyrillic(insertedRaw)
       : (LATIN_TO_CYR_SINGLE[insertedRaw] ?? insertedRaw);
 
-  const before = nextValue.slice(0, insertStart);
+  // Combos only merge across at most 2 preceding characters, keeping live edits O(1) in tail work
+  const lookbehindStart = Math.max(0, insertStart - 2);
+  const prefixKeep = nextValue.slice(0, lookbehindStart);
   const after = nextValue.slice(cursorPos);
 
-  // Merge newly typed characters with up to 2 preceding Cyrillic chars (e.g. с+х->ш, ш+ч->щ, ь+'->ъ)
-  let combinedTail = before + convertedInsert;
+  let tail = nextValue.slice(lookbehindStart, insertStart) + convertedInsert;
   let merged = true;
   while (merged) {
     merged = false;
     for (const { from, to } of COMMON_COMBOS) {
-      if (combinedTail.endsWith(from)) {
-        combinedTail = combinedTail.slice(0, -from.length) + to;
+      if (tail.endsWith(from)) {
+        tail = tail.slice(0, -from.length) + to;
         merged = true;
         break;
       }
     }
   }
 
-  const finalValue = combinedTail + after;
-  const finalCursor = combinedTail.length;
+  const finalValue = prefixKeep + tail + after;
+  const finalCursor = prefixKeep.length + tail.length;
   return { value: finalValue, cursor: finalCursor };
 }
 

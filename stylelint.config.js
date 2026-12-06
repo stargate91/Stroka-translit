@@ -138,5 +138,11 @@ export default {
         'unit-disallowed-list': null,
       },
     },
+    {
+      files: ['src/styles/fonts.css'],
+      rules: {
+        'declaration-property-value-disallowed-list': null,
+      },
+    },
   ],
 };

@@ -1,18 +1,17 @@
-import '@fontsource-variable/golos-text/wght.css';
-import '@fontsource/ibm-plex-mono/cyrillic-400.css';
-import '@fontsource/ibm-plex-mono/cyrillic-500.css';
-import '@fontsource/ibm-plex-mono/latin-400.css';
-import '@fontsource/ibm-plex-mono/latin-500.css';
+import './styles/fonts.css';
 import './style.css';
-
-import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
-import { getCurrentWindow } from '@tauri-apps/api/window';
-import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 
 import strokaLogoSvg from './assets/stroka-logo.svg?raw';
 import { t } from './i18n';
-import { RUSSIAN_KEYBOARD_ROWS } from './keyboard';
+import { createVirtualKeyboard } from './keyboard';
+import {
+  copyTextToClipboard,
+  hideMainWindow,
+  minimizeMainWindow,
+  onWindowFocusRequest,
+  setAlwaysOnTop,
+} from './platform';
+import { loadPrefs, savePrefs } from './prefs';
 import {
   applyLiveTranslit,
   cyrillicToLatin,
@@ -20,56 +19,21 @@ import {
   MAPPING_HINTS,
 } from './translit';
 
-interface AppPrefs {
-  liveEnabled: boolean;
-  showKeyboard: boolean;
-  showHints: boolean;
-  alwaysOnTop: boolean;
-}
-
-const PREFS_KEY = 'stroka_prefs_v1';
-const LEGACY_PREFS_KEY = 'translit_ru_prefs_v1';
-
-function loadPrefs(): AppPrefs {
-  try {
-    const raw = localStorage.getItem(PREFS_KEY) ?? localStorage.getItem(LEGACY_PREFS_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<AppPrefs>;
-      return {
-        liveEnabled: parsed.liveEnabled ?? true,
-        showKeyboard: parsed.showKeyboard ?? false,
-        showHints: parsed.showHints ?? false,
-        alwaysOnTop: parsed.alwaysOnTop ?? false,
-      };
-    }
-  } catch {
-    // Ignore corrupt localStorage
+function requireEl<T extends Element>(
+  selector: string,
+  ctor: abstract new (...args: never[]) => T,
+): T {
+  const el = document.querySelector(selector);
+  if (!(el instanceof ctor)) {
+    throw new Error(`Missing or invalid DOM element: ${selector}`);
   }
-  return {
-    liveEnabled: true,
-    showKeyboard: false,
-    showHints: false,
-    alwaysOnTop: false,
-  };
-}
-
-function savePrefs(prefs: AppPrefs): void {
-  try {
-    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
-  } catch {
-    // Ignore storage errors
-  }
+  return el;
 }
 
 const prefs = loadPrefs();
 let prevValue = '';
-let shiftOn = false;
 
-const app = document.querySelector<HTMLDivElement>('#app');
-if (!app) {
-  throw new Error('Missing #app root element');
-}
-
+const app = requireEl('#app', HTMLDivElement);
 document.title = t('app.documentTitle');
 
 app.innerHTML = `
@@ -137,17 +101,6 @@ app.innerHTML = `
   </div>
 `;
 
-function requireEl<T extends Element>(
-  selector: string,
-  ctor: abstract new (...args: never[]) => T,
-): T {
-  const el = document.querySelector(selector);
-  if (!(el instanceof ctor)) {
-    throw new Error(`Missing or invalid DOM element: ${selector}`);
-  }
-  return el;
-}
-
 const editor = requireEl('#editor', HTMLTextAreaElement);
 const statsEl = requireEl('#stats', HTMLSpanElement);
 const btnLive = requireEl('#btn-live', HTMLButtonElement);
@@ -160,102 +113,66 @@ const vkContainer = requireEl('#vk-container', HTMLDivElement);
 const btnCopy = requireEl('#btn-copy', HTMLButtonElement);
 const btnCopyHide = requireEl('#btn-copy-hide', HTMLButtonElement);
 
+function countWords(text: string): number {
+  let words = 0;
+  let inWord = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    const isWhitespace =
+      code === 32 ||
+      code === 9 ||
+      code === 10 ||
+      code === 11 ||
+      code === 12 ||
+      code === 13 ||
+      code === 160;
+    if (isWhitespace) {
+      inWord = false;
+    } else if (!inWord) {
+      inWord = true;
+      words += 1;
+    }
+  }
+  return words;
+}
+
 function updateStats(): void {
   const text = editor.value;
-  const trimmed = text.trim();
-  const words = trimmed ? trimmed.split(/\s+/).length : 0;
-  statsEl.textContent = t('footer.stats', { chars: text.length, words });
+  statsEl.textContent = t('footer.stats', {
+    chars: text.length,
+    words: countWords(text),
+  });
 }
 
-function renderVirtualKeyboard(): void {
-  vkContainer.innerHTML = '';
-  for (const row of RUSSIAN_KEYBOARD_ROWS) {
-    const rowEl = document.createElement('div');
-    rowEl.className = 'vk-row';
-    for (const k of row) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'vk-key';
-      const label = shiftOn ? k.upper : k.lower;
-      btn.textContent = label;
-      btn.addEventListener('mousedown', (e) => {
-        e.preventDefault();
-      });
-      btn.addEventListener('click', () => {
-        insertAtCursor(label);
-      });
-      rowEl.appendChild(btn);
+function commitEditorValue(nextValue: string, cursorPos?: number): void {
+  editor.value = nextValue;
+  if (cursorPos !== undefined) {
+    editor.setSelectionRange(cursorPos, cursorPos);
+  }
+  prevValue = nextValue;
+  updateStats();
+  editor.focus();
+}
+
+const virtualKeyboard = createVirtualKeyboard(vkContainer, {
+  onInsert(snippet: string): void {
+    const start = editor.selectionStart;
+    const end = editor.selectionEnd;
+    const next = editor.value.slice(0, start) + snippet + editor.value.slice(end);
+    commitEditorValue(next, start + snippet.length);
+  },
+  onBackspace(): void {
+    const start = editor.selectionStart;
+    const end = editor.selectionEnd;
+    if (start !== end) {
+      commitEditorValue(editor.value.slice(0, start) + editor.value.slice(end), start);
+    } else if (start > 0) {
+      commitEditorValue(editor.value.slice(0, start - 1) + editor.value.slice(start), start - 1);
+    } else {
+      editor.focus();
     }
-    vkContainer.appendChild(rowEl);
-  }
-
-  const bottomRow = document.createElement('div');
-  bottomRow.className = 'vk-row';
-
-  const shiftBtn = document.createElement('button');
-  shiftBtn.type = 'button';
-  shiftBtn.className = `vk-key fn${shiftOn ? ' is-active' : ''}`;
-  shiftBtn.textContent = t('keyboard.shift');
-  shiftBtn.addEventListener('mousedown', (e) => {
-    e.preventDefault();
-  });
-  shiftBtn.addEventListener('click', () => {
-    shiftOn = !shiftOn;
-    renderVirtualKeyboard();
-  });
-
-  const spaceBtn = document.createElement('button');
-  spaceBtn.type = 'button';
-  spaceBtn.className = 'vk-key space';
-  spaceBtn.textContent = t('keyboard.space');
-  spaceBtn.addEventListener('mousedown', (e) => {
-    e.preventDefault();
-  });
-  spaceBtn.addEventListener('click', () => {
-    insertAtCursor(' ');
-  });
-
-  const bsBtn = document.createElement('button');
-  bsBtn.type = 'button';
-  bsBtn.className = 'vk-key fn';
-  bsBtn.textContent = t('keyboard.backspace');
-  bsBtn.addEventListener('mousedown', (e) => {
-    e.preventDefault();
-  });
-  bsBtn.addEventListener('click', () => {
-    backspaceAtCursor();
-  });
-
-  bottomRow.append(shiftBtn, spaceBtn, bsBtn);
-  vkContainer.appendChild(bottomRow);
-}
-
-function insertAtCursor(snippet: string): void {
-  const start = editor.selectionStart;
-  const end = editor.selectionEnd;
-  const next = editor.value.slice(0, start) + snippet + editor.value.slice(end);
-  editor.value = next;
-  const pos = start + snippet.length;
-  editor.setSelectionRange(pos, pos);
-  prevValue = next;
-  updateStats();
-  editor.focus();
-}
-
-function backspaceAtCursor(): void {
-  const start = editor.selectionStart;
-  const end = editor.selectionEnd;
-  if (start !== end) {
-    editor.value = editor.value.slice(0, start) + editor.value.slice(end);
-    editor.setSelectionRange(start, start);
-  } else if (start > 0) {
-    editor.value = editor.value.slice(0, start - 1) + editor.value.slice(start);
-    editor.setSelectionRange(start - 1, start - 1);
-  }
-  prevValue = editor.value;
-  updateStats();
-  editor.focus();
-}
+  },
+});
 
 function syncUi(): void {
   btnLive.textContent = prefs.liveEnabled ? t('toolbar.liveOn') : t('toolbar.liveOff');
@@ -267,28 +184,16 @@ function syncUi(): void {
   panelVk.classList.toggle('is-hidden', !prefs.showKeyboard);
 }
 
-async function applyAlwaysOnTop(): Promise<void> {
-  try {
-    await invoke('set_always_on_top', { enabled: prefs.alwaysOnTop });
-  } catch {
-    // Ignore when running purely in browser dev preview
-  }
-}
-
 async function copyText(hideAfter: boolean): Promise<void> {
   const content = editor.value;
   if (!content) {
     if (hideAfter) {
-      await hideWindow();
+      await hideMainWindow();
     }
     return;
   }
 
-  try {
-    await writeText(content);
-  } catch {
-    await navigator.clipboard.writeText(content);
-  }
+  await copyTextToClipboard(content);
 
   const targetBtn = hideAfter ? btnCopyHide : btnCopy;
   const original = targetBtn.textContent || t('actions.copy');
@@ -300,15 +205,7 @@ async function copyText(hideAfter: boolean): Promise<void> {
   }, 900);
 
   if (hideAfter) {
-    await hideWindow();
-  }
-}
-
-async function hideWindow(): Promise<void> {
-  try {
-    await invoke('hide_main_window');
-  } catch {
-    // Browser fallback no-op
+    await hideMainWindow();
   }
 }
 
@@ -320,8 +217,7 @@ editor.addEventListener('input', (e) => {
     return;
   }
 
-  const cursorPos = editor.selectionStart;
-  const result = applyLiveTranslit(prevValue, editor.value, cursorPos);
+  const result = applyLiveTranslit(prevValue, editor.value, editor.selectionStart);
   if (result.value !== editor.value) {
     editor.value = result.value;
     editor.setSelectionRange(result.cursor, result.cursor);
@@ -348,7 +244,7 @@ btnVk.addEventListener('click', () => {
   savePrefs(prefs);
   syncUi();
   if (prefs.showKeyboard) {
-    renderVirtualKeyboard();
+    virtualKeyboard.render();
   }
 });
 
@@ -356,40 +252,27 @@ btnPin.addEventListener('click', () => {
   prefs.alwaysOnTop = !prefs.alwaysOnTop;
   savePrefs(prefs);
   syncUi();
-  void applyAlwaysOnTop();
+  void setAlwaysOnTop(prefs.alwaysOnTop);
 });
 
 requireEl('#btn-to-cyr', HTMLButtonElement).addEventListener('click', () => {
-  editor.value = latinToCyrillic(editor.value);
-  prevValue = editor.value;
-  updateStats();
-  editor.focus();
+  commitEditorValue(latinToCyrillic(editor.value));
 });
 
 requireEl('#btn-to-lat', HTMLButtonElement).addEventListener('click', () => {
-  editor.value = cyrillicToLatin(editor.value);
-  prevValue = editor.value;
-  updateStats();
-  editor.focus();
-});
-
-requireEl('#btn-min', HTMLButtonElement).addEventListener('click', () => {
-  void getCurrentWindow()
-    .minimize()
-    .catch(() => {
-      // Browser preview fallback
-    });
-});
-
-requireEl('#btn-close', HTMLButtonElement).addEventListener('click', () => {
-  void hideWindow();
+  commitEditorValue(cyrillicToLatin(editor.value));
 });
 
 requireEl('#btn-clear', HTMLButtonElement).addEventListener('click', () => {
-  editor.value = '';
-  prevValue = '';
-  updateStats();
-  editor.focus();
+  commitEditorValue('');
+});
+
+requireEl('#btn-min', HTMLButtonElement).addEventListener('click', () => {
+  void minimizeMainWindow();
+});
+
+requireEl('#btn-close', HTMLButtonElement).addEventListener('click', () => {
+  void hideMainWindow();
 });
 
 btnCopy.addEventListener('click', () => void copyText(false));
@@ -401,7 +284,7 @@ window.addEventListener('keydown', (e) => {
     btnLive.click();
   } else if (e.key === 'Escape') {
     e.preventDefault();
-    void hideWindow();
+    void hideMainWindow();
   } else if (e.ctrlKey && e.key === 'Enter') {
     e.preventDefault();
     void copyText(true);
@@ -411,18 +294,15 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-void listen('focus-editor', () => {
+onWindowFocusRequest(() => {
   editor.focus();
   editor.setSelectionRange(editor.value.length, editor.value.length);
-}).catch(() => {
-  // Running in browser preview
 });
 
 syncUi();
 if (prefs.showKeyboard) {
-  renderVirtualKeyboard();
+  virtualKeyboard.render();
 }
 updateStats();
-void applyAlwaysOnTop();
+void setAlwaysOnTop(prefs.alwaysOnTop);
 editor.focus();
-
