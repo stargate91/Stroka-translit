@@ -138,5 +138,5 @@ Stroka reloads the file automatically whenever the window opens or gains focus. 
 
 ## License & Contributing
 
-Stroka is open source software licensed under the [MIT License](./LICENSE) at [stargate91/Stroka-translit](https://github.com/stargate91/Stroka-translit). Bug reports, feature discussions, translations, and pull requests are welcome.
+Stroka is open source software licensed under the [MIT License](./LICENSE) at [stargate91/Stroka-translit](https://github.com/stargate91/Stroka-translit). See [CHANGELOG.md](./CHANGELOG.md) for release history. Bug reports, feature discussions, translations, and pull requests are welcome.
 
