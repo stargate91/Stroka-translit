@@ -423,7 +423,7 @@ mod tests {
                 parsed.about.config_label.as_str(),
             ];
             for value in required_fields {
-                assert!(!value.trim().is_empty());
+                assert_ne!(value.trim(), "");
             }
             if locale == LocaleCode::Ru {
                 assert!(parsed
