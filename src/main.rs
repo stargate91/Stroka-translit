@@ -111,6 +111,7 @@ impl StrokaApp {
             window::Level::Normal
         };
 
+        #[cfg_attr(not(target_os = "windows"), allow(unused_mut))]
         let mut settings = window::Settings {
             size: Size::new(DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT),
             min_size: Some(Size::new(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)),
