@@ -33,7 +33,7 @@ rsync -a --delete \
 cd "${WORK_DIR}"
 export CARGO_TARGET_DIR="${LINUX_TARGET_DIR}"
 
-VERSION="$(sed -nE 's/^version\s*=\s*"([^"]+)"/\1/p' Cargo.toml | head -n 1)"
+VERSION="$(sed -nE 's/^version\s*=\s*"([^"]+)".*/\1/p' Cargo.toml | head -n 1 | tr -d '\r')"
 if [[ -z "${VERSION}" ]]; then
   echo "[stroka-linux] Failed to parse version from Cargo.toml" >&2
   exit 1

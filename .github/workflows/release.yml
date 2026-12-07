@@ -116,7 +116,7 @@ jobs:
       - name: Generate release checksums
         run: |
           cd release-assets
-          sha256sum Stroka-* > SHA256SUMS.txt
+          sha256sum Stroka* > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Create GitHub Release
