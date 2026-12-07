@@ -9,6 +9,167 @@ use crate::logger;
 /// CLI flag passed when launched automatically at user login so Stroka starts silently in the tray.
 pub const MINIMIZED_ARG: &str = "--minimized";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum AutostartState {
+    Enabled,
+    #[default]
+    Disabled,
+    Updating {
+        previous_enabled: bool,
+    },
+}
+
+impl AutostartState {
+    const fn is_enabled(self) -> bool {
+        match self {
+            Self::Enabled => true,
+            Self::Disabled => false,
+            Self::Updating { previous_enabled } => previous_enabled,
+        }
+    }
+
+    const fn is_pending(self) -> bool {
+        matches!(self, Self::Updating { .. })
+    }
+
+    const fn from_bool(enabled: bool) -> Self {
+        if enabled {
+            Self::Enabled
+        } else {
+            Self::Disabled
+        }
+    }
+}
+
+/// Manages optimistic toggle state and generation guards against stale async autostart queries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct AutostartCoordinator {
+    state: AutostartState,
+    generation: u64,
+}
+
+impl AutostartCoordinator {
+    /// Creates an idle coordinator defaulted to disabled until the startup check resolves.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            state: AutostartState::Disabled,
+            generation: 0,
+        }
+    }
+
+    /// Whether autostart is currently enabled (falling back to prior status while updating).
+    #[must_use]
+    pub const fn is_enabled(self) -> bool {
+        self.state.is_enabled()
+    }
+
+    /// Whether an async autostart toggle operation is in flight.
+    #[must_use]
+    pub const fn is_pending(self) -> bool {
+        self.state.is_pending()
+    }
+
+    /// Current monotonic generation token used to reject stale status query responses.
+    #[must_use]
+    pub const fn generation(self) -> u64 {
+        self.generation
+    }
+
+    /// Applies an async status query response if its `generation` still matches.
+    pub const fn on_status_loaded(&mut self, generation: u64, enabled: bool) -> bool {
+        if generation == self.generation {
+            self.state = AutostartState::from_bool(enabled);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Begins a user-requested toggle unless one is already in flight, returning the target state.
+    pub const fn begin_toggle(&mut self) -> Option<bool> {
+        if self.state.is_pending() {
+            return None;
+        }
+        let previous_enabled = self.state.is_enabled();
+        let target = !previous_enabled;
+        self.state = AutostartState::Updating { previous_enabled };
+        self.generation = self.generation.wrapping_add(1);
+        Some(target)
+    }
+
+    /// Completes an in-flight toggle, updating cached state and logging the outcome.
+    pub fn finish_toggle(&mut self, result: Result<bool, String>) {
+        self.generation = self.generation.wrapping_add(1);
+        match result {
+            Ok(enabled) => {
+                self.state = AutostartState::from_bool(enabled);
+                logger::info(
+                    "autostart",
+                    if self.state.is_enabled() {
+                        "Login autostart enabled"
+                    } else {
+                        "Login autostart disabled"
+                    },
+                );
+            }
+            Err(err) => {
+                self.state = AutostartState::from_bool(self.state.is_enabled());
+                logger::warn("autostart", &format!("Failed to update autostart: {err}"));
+            }
+        }
+    }
+}
+
+async fn run_worker<T: Send + 'static>(
+    thread_name: &str,
+    work: impl FnOnce() -> T + Send + 'static,
+    on_spawn_err: impl FnOnce(std::io::Error) -> T,
+    on_drop: impl FnOnce() -> T,
+) -> T {
+    let (tx, rx) = iced::futures::channel::oneshot::channel();
+    if let Err(err) = std::thread::Builder::new()
+        .name(thread_name.to_owned())
+        .spawn(move || {
+            let _ = tx.send(work());
+        })
+    {
+        return on_spawn_err(err);
+    }
+    rx.await.unwrap_or_else(|_| on_drop())
+}
+
+/// Checks autostart registration on a dedicated background thread so OS registry/disk I/O never stalls UI rendering.
+pub async fn check_enabled_async() -> bool {
+    run_worker(
+        "stroka-autostart-check",
+        is_enabled,
+        |err| {
+            logger::warn(
+                "autostart",
+                &format!("failed to spawn autostart check thread: {err}"),
+            );
+            false
+        },
+        || {
+            logger::warn("autostart", "autostart check worker exited unexpectedly");
+            false
+        },
+    )
+    .await
+}
+
+/// Updates OS autostart registration on a dedicated background thread and returns the verified state.
+pub async fn set_enabled_async(enable: bool) -> Result<bool, String> {
+    run_worker(
+        "stroka-autostart-set",
+        move || set_enabled(enable).map(|()| is_enabled()),
+        |err| Err(format!("failed to spawn autostart worker thread: {err}")),
+        || Err("autostart worker exited unexpectedly".to_owned()),
+    )
+    .await
+}
+
 #[cfg(target_os = "windows")]
 const WIN_RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 #[cfg(target_os = "windows")]
@@ -282,5 +443,28 @@ mod tests {
             resolve_linux_autostart_exe(None, mount_exe.clone()),
             mount_exe
         );
+    }
+
+    #[test]
+    fn coordinator_guards_double_toggles_and_stale_generations() {
+        let mut coord = AutostartCoordinator::new();
+        assert!(!coord.is_enabled());
+        assert!(!coord.is_pending());
+
+        assert_eq!(coord.begin_toggle(), Some(true));
+        let pending_gen = coord.generation();
+        assert!(coord.is_pending());
+        assert_eq!(coord.begin_toggle(), None);
+        assert_eq!(coord.generation(), pending_gen);
+
+        assert!(!coord.on_status_loaded(0, true));
+        assert!(!coord.is_enabled());
+        assert!(coord.on_status_loaded(pending_gen, true));
+        assert!(coord.is_enabled());
+        assert!(!coord.is_pending());
+
+        coord.finish_toggle(Ok(false));
+        assert!(!coord.is_pending());
+        assert!(!coord.is_enabled());
     }
 }

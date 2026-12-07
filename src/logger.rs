@@ -90,20 +90,26 @@ impl FileSink {
         Ok(())
     }
 
-    fn flush_handle(&mut self) {
+    pub fn flush_handle(&mut self) {
         if let Some(file) = self.file.as_mut() {
-            let _ = file.flush();
+            if let Err(err) = file.flush() {
+                eprintln!("Failed to flush Stroka log file: {err}");
+            }
         }
     }
 }
 
-#[cfg(test)]
 impl FileSink {
     #[must_use]
     pub fn new(dir: PathBuf, max_bytes: u64, max_backups: usize) -> Self {
         Self::create(dir, max_bytes, max_backups)
     }
 
+    /// Appends a single log line to the active sink, rotating if `max_bytes` is reached.
+    ///
+    /// # Errors
+    ///
+    /// Returns an `std::io::Error` if directory creation, file opening, or writing fails.
     pub fn append_line(&mut self, line: &str) -> std::io::Result<()> {
         self.append_line_internal(line)
     }
@@ -261,13 +267,47 @@ pub fn init(log_dir: PathBuf) -> Option<PathBuf> {
 /// Flushes any queued background log lines before process exit.
 pub fn flush() {
     if let Some(lock) = LOG_TX.get() {
-        if let Ok(tx) = lock.lock() {
-            let (ack_tx, ack_rx) = mpsc::sync_channel(1);
-            if tx.send(LogMsg::Flush(ack_tx)).is_ok() && ack_rx.recv().is_err() {
-                eprintln!("Stroka log writer exited before flush completed");
+        match lock.lock() {
+            Ok(tx) => {
+                let (ack_tx, ack_rx) = mpsc::sync_channel(1);
+                if let Err(err) = tx.send(LogMsg::Flush(ack_tx)) {
+                    eprintln!("Failed to queue Stroka log flush: {err}");
+                } else if ack_rx.recv().is_err() {
+                    eprintln!("Stroka log writer exited before flush completed");
+                }
+            }
+            Err(_) => {
+                eprintln!("Stroka log channel mutex poisoned during flush");
             }
         }
     }
+}
+
+/// Installs a panic hook that writes fatal panic details into `stroka.log` and flushes
+/// before delegating to any previously registered hook (critical for `panic = "abort"` GUI builds).
+pub fn install_panic_hook() {
+    static PANIC_HOOK_ONCE: OnceLock<()> = OnceLock::new();
+    PANIC_HOOK_ONCE.get_or_init(|| {
+        let previous = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            let location = info.location().map_or_else(
+                || "unknown location".to_owned(),
+                |loc| format!("{}:{}:{}", loc.file(), loc.line(), loc.column()),
+            );
+            let payload = info
+                .payload()
+                .downcast_ref::<&str>()
+                .copied()
+                .or_else(|| info.payload().downcast_ref::<String>().map(String::as_str))
+                .unwrap_or("non-string panic payload");
+            error(
+                "panic",
+                &format!("Unhandled panic at {location}: {payload}"),
+            );
+            flush();
+            previous(info);
+        }));
+    });
 }
 
 /// Format and queue a log line to stderr (dev / warnings+) and the background rotating log writer.

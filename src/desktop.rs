@@ -1,5 +1,5 @@
 //! OS desktop integration: tray icon & menu, customizable global toggle hotkey,
-//! persistent clipboard access, desktop event bus, and window icon decoding.
+//! desktop event bus, and window icon decoding.
 
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -67,14 +67,19 @@ pub fn dispatch_desktop_event(event: DesktopEvent) {
 }
 
 /// Decodes an embedded PNG asset into `(rgba_bytes, width, height)`.
-#[must_use]
-fn decode_png_rgba(bytes: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
+fn decode_png_rgba(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32), String> {
     let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::ALPHA);
-    let mut reader = decoder.read_info().ok()?;
-    let buffer_size = reader.output_buffer_size()?;
+    let mut reader = decoder
+        .read_info()
+        .map_err(|err| format!("PNG header error: {err}"))?;
+    let buffer_size = reader
+        .output_buffer_size()
+        .ok_or_else(|| "PNG output buffer size overflow".to_owned())?;
     let mut buf = vec![0u8; buffer_size];
-    let info = reader.next_frame(&mut buf).ok()?;
+    let info = reader
+        .next_frame(&mut buf)
+        .map_err(|err| format!("PNG frame decode error: {err}"))?;
     buf.truncate(info.buffer_size());
 
     let rgba = match info.color_type {
@@ -100,18 +105,23 @@ fn decode_png_rgba(bytes: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
             }
             out
         }
-        png::ColorType::Indexed => return None,
+        png::ColorType::Indexed => {
+            return Err("unsupported indexed PNG color type".to_owned());
+        }
     };
 
-    Some((rgba, info.width, info.height))
+    Ok((rgba, info.width, info.height))
 }
 
 /// Loads the `128x128` PNG window icon for `iced::window::Settings`.
 #[must_use]
 pub fn load_window_icon() -> Option<window::Icon> {
-    let Some((rgba, width, height)) = decode_png_rgba(ICON_128_PNG) else {
-        logger::warn("desktop", "128x128.png window icon could not be decoded");
-        return None;
+    let (rgba, width, height) = match decode_png_rgba(ICON_128_PNG) {
+        Ok(decoded) => decoded,
+        Err(err) => {
+            logger::warn("desktop", &format!("128x128.png decode failed: {err}"));
+            return None;
+        }
     };
     match window::icon::from_rgba(rgba, width, height) {
         Ok(icon) => Some(icon),
@@ -122,15 +132,13 @@ pub fn load_window_icon() -> Option<window::Icon> {
     }
 }
 
-/// Holds the active tray icon, menu items, global hotkey manager, and persistent clipboard
-/// handle on the main event loop thread.
+/// Holds the active tray icon, menu items, and global hotkey manager on the main event loop thread.
 pub struct DesktopController {
     tray: Option<TrayIcon>,
     toggle_item: Option<MenuItem>,
     quit_item: Option<MenuItem>,
     hotkey_manager: Option<GlobalHotKeyManager>,
     active_hotkey: Option<HotKey>,
-    clipboard: Option<arboard::Clipboard>,
     pub hotkey_active: bool,
 }
 
@@ -159,18 +167,22 @@ impl DesktopController {
             logger::warn("tray", &format!("failed to append quit item: {err}"));
         }
 
-        let icon = decode_png_rgba(ICON_32_PNG)
-            .and_then(|(rgba, w, h)| tray_icon::Icon::from_rgba(rgba, w, h).ok());
+        let icon = decode_png_rgba(ICON_32_PNG).and_then(|(rgba, w, h)| {
+            tray_icon::Icon::from_rgba(rgba, w, h).map_err(|err| err.to_string())
+        });
 
         let mut builder = TrayIconBuilder::new()
             .with_menu(Box::new(menu))
             .with_tooltip(&tooltip_text)
             .with_menu_on_left_click(false);
 
-        if let Some(tray_icon) = icon {
-            builder = builder.with_icon(tray_icon);
-        } else {
-            logger::warn("tray", "32x32.png icon could not be decoded for tray");
+        match icon {
+            Ok(tray_icon) => {
+                builder = builder.with_icon(tray_icon);
+            }
+            Err(err) => {
+                logger::warn("tray", &format!("32x32.png tray icon unavailable: {err}"));
+            }
         }
 
         match builder.build() {
@@ -218,53 +230,14 @@ impl DesktopController {
             }
         }
 
-        let clipboard = match arboard::Clipboard::new() {
-            Ok(cb) => Some(cb),
-            Err(err) => {
-                logger::warn(
-                    "clipboard",
-                    &format!("Initial clipboard init deferred: {err}"),
-                );
-                None
-            }
-        };
-
         Self {
             tray,
             toggle_item: toggle_item_out,
             quit_item: quit_item_out,
             hotkey_manager,
             active_hotkey,
-            clipboard,
             hotkey_active,
         }
-    }
-
-    /// Copies UTF-8 text using the persistent `arboard::Clipboard` handle (retaining Linux X11/Wayland ownership),
-    /// lazily creating or recreating the handle if needed.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error description if opening or writing the OS clipboard fails.
-    pub fn copy_text(&mut self, text: &str) -> Result<(), String> {
-        if let Some(cb) = self.clipboard.as_mut() {
-            match cb.set_text(text.to_owned()) {
-                Ok(()) => return Ok(()),
-                Err(err) => {
-                    logger::warn(
-                        "clipboard",
-                        &format!("persistent clipboard handle failed ({err}); recreating"),
-                    );
-                    self.clipboard = None;
-                }
-            }
-        }
-        let mut fresh = arboard::Clipboard::new().map_err(|err| err.to_string())?;
-        fresh
-            .set_text(text.to_owned())
-            .map_err(|err| err.to_string())?;
-        self.clipboard = Some(fresh);
-        Ok(())
     }
 
     /// Updates tray tooltip and context menu labels to match the active locale and global shortcut.
@@ -367,33 +340,31 @@ fn install_event_handlers() {
             ..
         } = event
         {
+            logger::debug("tray", "Tray left-click received");
             dispatch_desktop_event(DesktopEvent::ToggleWindow);
         }
     }));
 
     MenuEvent::set_event_handler(Some(Arc::new(|event: MenuEvent| match event.id.as_ref() {
-        "toggle" => dispatch_desktop_event(DesktopEvent::ToggleWindow),
-        "quit" => dispatch_desktop_event(DesktopEvent::Quit),
-        _ => {}
+        "toggle" => {
+            logger::debug("tray", "Tray menu toggle requested");
+            dispatch_desktop_event(DesktopEvent::ToggleWindow);
+        }
+        "quit" => {
+            logger::debug("tray", "Tray menu quit requested");
+            dispatch_desktop_event(DesktopEvent::Quit);
+        }
+        other => {
+            logger::warn("tray", &format!("Ignoring unknown tray menu id '{other}'"));
+        }
     })));
 
     GlobalHotKeyEvent::set_event_handler(Some(|event: GlobalHotKeyEvent| {
         if event.state == HotKeyState::Pressed {
+            logger::debug("shortcut", "Global toggle hotkey pressed");
             dispatch_desktop_event(DesktopEvent::ToggleWindow);
         }
     }));
-}
-
-/// Copies UTF-8 text to the system clipboard.
-///
-/// # Errors
-///
-/// Returns an error description if opening or writing the OS clipboard fails.
-pub fn copy_to_clipboard(text: &str) -> Result<(), String> {
-    let mut clipboard = arboard::Clipboard::new().map_err(|err| err.to_string())?;
-    clipboard
-        .set_text(text.to_owned())
-        .map_err(|err| err.to_string())
 }
 
 /// Event-driven subscription delivering tray clicks, tray menu selections, single-instance wake-ups,
@@ -402,11 +373,21 @@ pub fn desktop_event_subscription() -> Subscription<DesktopEvent> {
     Subscription::run(|| {
         iced::stream::channel(32, async |mut output| {
             let (tx, mut rx) = unbounded::<DesktopEvent>();
-            if let Ok(mut bus) = event_bus().lock() {
-                for event in bus.pending.drain(..) {
-                    let _ = tx.unbounded_send(event);
+            match event_bus().lock() {
+                Ok(mut bus) => {
+                    for event in bus.pending.drain(..) {
+                        if tx.unbounded_send(event).is_err() {
+                            logger::warn(
+                                "desktop",
+                                "failed to forward buffered desktop event on subscribe",
+                            );
+                        }
+                    }
+                    bus.tx = Some(tx);
                 }
-                bus.tx = Some(tx);
+                Err(_) => {
+                    logger::error("desktop", "desktop event bus mutex poisoned on subscribe");
+                }
             }
 
             while let Some(event) = rx.next().await {
@@ -424,8 +405,8 @@ mod tests {
 
     #[test]
     fn embedded_png_icons_decode_to_valid_rgba() {
-        assert!(decode_png_rgba(ICON_32_PNG).is_some());
-        assert!(decode_png_rgba(ICON_128_PNG).is_some());
+        assert!(decode_png_rgba(ICON_32_PNG).is_ok());
+        assert!(decode_png_rgba(ICON_128_PNG).is_ok());
         assert!(load_window_icon().is_some());
     }
 
