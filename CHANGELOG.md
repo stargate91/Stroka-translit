@@ -6,6 +6,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-07
+
+### Added
+
+- **End-to-End Integration Suite (`tests/e2e_scenarios.rs`):** Added 45 real-memory and OS-integrated scenarios (`s00` + `s01`–`s44`) exercising live phonetic transliteration, `Ctrl+Z`/`Ctrl+Y`/QWERTZ undo/redo, real OS clipboard roundtrips, keybinding recording/conflict checks, titlebar drag/resize behavior, single-instance IPC wake-up, rotating disk logging, and live `theme.css` hot-reloading via `StrokaApp::new_isolated`.
+- **Diagnostics & Panic Hook (`src/logger.rs`):** Installed an idempotent panic hook (`logger::install_panic_hook`) capturing unhandled panic locations and payloads into `stroka.log` before abort, surfaced previously swallowed IPC/prefs/theme/PNG/autostart errors, and added PII-free lifecycle debug logs across window visibility transitions and tray/hotkey events.
+- **Automated Release Workflow (`.github/workflows/release.yml`):** Added a tag-triggered (`v*`) GitHub Actions release pipeline building and attaching Windows `.exe`, Linux `.deb`, Type-2 `.AppImage`, and `SHA256SUMS.txt` assets.
+
+### Changed
+
+- **Separation of Concerns Refactor (`src/app/`, `src/clipboard.rs`, `src/autostart.rs`):** Extracted persistent OS clipboard ownership into `ClipboardService`, moved `AutostartCoordinator` and off-thread worker wrappers into `src/autostart.rs`, and split window chrome/drag state (`WindowController`) and shortcut recording (`ShortcutRecorder`) into `src/app/` submodules.
+- **CI Optimization (`.github/workflows/ci.yml`):** Restricted `push` CI triggers to `main` while keeping `pull_request` active to avoid duplicate workflow runs on open PRs.
+
 ## [0.2.0] - 2026-12-06
 
 ### Changed
@@ -41,7 +54,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Verification & Cross-Platform Builds:** Static checks (`tsc`, `eslint`, `stylelint`, `knip`, `rustfmt`, `clippy`), Vitest unit tests, Rust unit/integration tests, 35 Chromium Playwright E2E scenarios, and WSL Linux packaging script (`.deb` and `.AppImage`) alongside Windows NSIS installer builds.
 - **Documentation & Licensing:** English `README.md` with desktop screenshot (`stroka.png`) and `MIT` `LICENSE`.
 
-[Unreleased]: https://github.com/stargate91/Stroka-translit/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/stargate91/Stroka-translit/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/stargate91/Stroka-translit/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/stargate91/Stroka-translit/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/stargate91/Stroka-translit/releases/tag/v0.1.0
 

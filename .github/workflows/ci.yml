@@ -34,7 +34,8 @@ jobs:
             libxkbcommon-dev \
             libwayland-dev \
             libx11-dev \
-            pkg-config
+            pkg-config \
+            xvfb
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -51,7 +52,12 @@ jobs:
       - name: Run Clippy
         run: cargo clippy --all-targets -- -D warnings
 
-      - name: Run unit and doc tests
+      - name: Run unit and integration tests (Linux with Xvfb)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a cargo test
+
+      - name: Run unit and integration tests (Windows)
+        if: runner.os == 'Windows'
         run: cargo test
 
       - name: Build release binary
