@@ -203,6 +203,8 @@ pub fn apply_user_theme_css(base: ThemePalette, raw_css: &str) -> ThemeApplyResu
             if palette.set_token(name, color) {
                 applied_tokens += 1;
             }
+        } else {
+            logger::debug("theme", &format!("ignoring invalid CSS color for '{name}'"));
         }
     }
 

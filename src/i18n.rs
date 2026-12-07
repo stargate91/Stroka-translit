@@ -263,7 +263,19 @@ pub fn dict(locale: LocaleCode) -> &'static LocaleDict {
         LocaleCode::Hu => &HU_DICT,
         LocaleCode::Ru => &RU_DICT,
     };
-    cell.get_or_init(|| parse_embedded_locale(locale).unwrap_or_default())
+    cell.get_or_init(|| match parse_embedded_locale(locale) {
+        Ok(dict) => dict,
+        Err(err) => {
+            crate::logger::error(
+                "i18n",
+                &format!(
+                    "failed to parse embedded {} locale JSON: {err}",
+                    locale.code()
+                ),
+            );
+            LocaleDict::default()
+        }
+    })
 }
 
 /// Computes the CLDR cardinal plural category for `count` in `locale`.

@@ -11,7 +11,7 @@ use iced::widget::{
 use iced::{keyboard, mouse, Alignment, Background, Border, Color, Element, Fill, Length, Shadow};
 
 use crate::i18n::{dict, format_selection, format_stats, LocaleCode};
-use crate::keybindings::ShortcutAction;
+use crate::keybindings::{KeybindingsConfig, ShortcutAction};
 use crate::keyboard::RUSSIAN_KEYBOARD_ROWS;
 use crate::prefs::AppPrefs;
 use crate::theme::ThemePalette;
@@ -332,6 +332,26 @@ fn build_virtual_keyboard<'a>(vm: &ViewModel<'a>) -> Element<'a, Message> {
         .into()
 }
 
+/// Resolves an `iced` text-editor key press against open overlays and custom shortcuts.
+#[must_use]
+pub fn editor_key_binding(
+    key_press: text_editor::KeyPress,
+    overlay_open: bool,
+    keybindings: &KeybindingsConfig,
+) -> Option<text_editor::Binding<Message>> {
+    if overlay_open
+        || keybindings.blocks_editor_key(
+            &key_press.key,
+            key_press.physical_key,
+            key_press.modifiers,
+        )
+    {
+        None
+    } else {
+        text_editor::Binding::from_key_press(key_press)
+    }
+}
+
 fn build_editor<'a>(vm: &ViewModel<'a>) -> Element<'a, Message> {
     let pal = vm.palette;
     let strings = dict(vm.prefs.locale);
@@ -364,19 +384,7 @@ fn build_editor<'a>(vm: &ViewModel<'a>) -> Element<'a, Message> {
         .size(16)
         .padding(12)
         .on_action(Message::EditorAction)
-        .key_binding(move |key_press| {
-            if overlay_open
-                || keybindings.blocks_editor_key(
-                    &key_press.key,
-                    key_press.physical_key,
-                    key_press.modifiers,
-                )
-            {
-                None
-            } else {
-                text_editor::Binding::from_key_press(key_press)
-            }
-        })
+        .key_binding(move |key_press| editor_key_binding(key_press, overlay_open, &keybindings))
         .style(move |_theme, _status| text_editor::Style {
             background: Background::Color(Color::TRANSPARENT),
             border: Border {

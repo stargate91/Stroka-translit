@@ -42,7 +42,11 @@ fi
 echo "[stroka-linux] Verifying format, clippy, and unit tests for v${VERSION}..."
 cargo fmt --all -- --check
 cargo clippy --all-targets -- -D warnings
-cargo test
+if [[ -z "${DISPLAY:-}" && -z "${WAYLAND_DISPLAY:-}" ]] && command -v xvfb-run >/dev/null 2>&1; then
+  xvfb-run -a cargo test
+else
+  cargo test
+fi
 
 echo "[stroka-linux] Building release binary..."
 cargo build --release

@@ -1,6 +1,8 @@
 //! Core pure-Rust domain and application modules for the Stroka transliteration workspace.
 
+pub mod app;
 pub mod autostart;
+pub mod clipboard;
 pub mod css_color;
 pub mod desktop;
 pub mod editor_bridge;

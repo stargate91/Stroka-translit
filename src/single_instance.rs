@@ -25,7 +25,14 @@ pub struct SingleInstanceGuard {
 
 impl Drop for SingleInstanceGuard {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.port_path);
+        if let Err(err) = fs::remove_file(&self.port_path) {
+            if err.kind() != std::io::ErrorKind::NotFound {
+                logger::warn(
+                    "instance",
+                    &format!("failed to remove {}: {err}", self.port_path.display()),
+                );
+            }
+        }
     }
 }
 
@@ -75,7 +82,10 @@ where
     acquire_single_instance_at(&dir, notify_existing, Arc::new(on_wake))
 }
 
-fn acquire_single_instance_at(
+/// Acquires the single-instance lock inside a specific directory `dir`.
+/// Exposed for integration testing against isolated temporary directories.
+#[must_use]
+pub fn acquire_single_instance_at(
     dir: &Path,
     notify_existing: bool,
     on_wake: Arc<dyn Fn() + Send + Sync>,
@@ -221,8 +231,18 @@ fn handle_ipc_client(
     expected_cmd: &str,
     on_wake: &(dyn Fn() + Send + Sync),
 ) {
-    let _ = stream.set_read_timeout(Some(Duration::from_millis(250)));
-    let _ = stream.set_write_timeout(Some(Duration::from_millis(250)));
+    if let Err(err) = stream.set_read_timeout(Some(Duration::from_millis(250))) {
+        logger::warn(
+            "instance",
+            &format!("failed to set IPC read timeout: {err}"),
+        );
+    }
+    if let Err(err) = stream.set_write_timeout(Some(Duration::from_millis(250))) {
+        logger::warn(
+            "instance",
+            &format!("failed to set IPC write timeout: {err}"),
+        );
+    }
     let mut buf = [0u8; 128];
     let n = match stream.read(&mut buf) {
         Ok(n) => n,
@@ -237,6 +257,10 @@ fn handle_ipc_client(
     };
     let trimmed = text.trim();
     if trimmed == expected_cmd {
+        logger::debug(
+            "instance",
+            "received SHOW wake command from secondary instance",
+        );
         on_wake();
         if let Err(err) = stream.write_all(b"OK\n") {
             logger::warn("instance", &format!("failed to write IPC ACK: {err}"));
@@ -258,8 +282,18 @@ fn write_port_file(port_path: &Path, payload: &str) -> std::io::Result<()> {
     let mut file = opts.open(&tmp_path)?;
     file.write_all(payload.as_bytes())?;
     drop(file);
-    if fs::rename(&tmp_path, port_path).is_err() {
-        let _ = fs::remove_file(port_path);
+    if let Err(first_err) = fs::rename(&tmp_path, port_path) {
+        if let Err(rm_err) = fs::remove_file(port_path) {
+            if rm_err.kind() != std::io::ErrorKind::NotFound {
+                logger::warn(
+                    "instance",
+                    &format!(
+                        "failed to replace {} after rename error ({first_err}): {rm_err}",
+                        port_path.display()
+                    ),
+                );
+            }
+        }
         fs::rename(&tmp_path, port_path)?;
     }
     Ok(())
@@ -276,16 +310,36 @@ fn notify_running_instance(port_path: &Path) {
                             let addr = SocketAddr::from(([127, 0, 0, 1], port));
                             match TcpStream::connect_timeout(&addr, Duration::from_millis(250)) {
                                 Ok(mut stream) => {
-                                    let _ =
-                                        stream.set_read_timeout(Some(Duration::from_millis(250)));
-                                    let _ =
-                                        stream.set_write_timeout(Some(Duration::from_millis(250)));
+                                    if let Err(err) =
+                                        stream.set_read_timeout(Some(Duration::from_millis(250)))
+                                    {
+                                        logger::warn(
+                                            "instance",
+                                            &format!("IPC client read timeout setup failed: {err}"),
+                                        );
+                                    }
+                                    if let Err(err) =
+                                        stream.set_write_timeout(Some(Duration::from_millis(250)))
+                                    {
+                                        logger::warn(
+                                            "instance",
+                                            &format!(
+                                                "IPC client write timeout setup failed: {err}"
+                                            ),
+                                        );
+                                    }
                                     match stream.write_all(format!("SHOW {token_str}\n").as_bytes())
                                     {
                                         Ok(()) => {
                                             let mut ack = [0u8; 16];
                                             match stream.read(&mut ack) {
-                                                Ok(n) if ack[..n].starts_with(b"OK") => return,
+                                                Ok(n) if ack[..n].starts_with(b"OK") => {
+                                                    logger::debug(
+                                                        "instance",
+                                                        "Woke running Stroka instance over IPC",
+                                                    );
+                                                    return;
+                                                }
                                                 Ok(_) => {
                                                     "missing IPC OK ACK"
                                                         .clone_into(&mut last_reason);
@@ -319,9 +373,12 @@ fn notify_running_instance(port_path: &Path) {
         }
         thread::sleep(Duration::from_millis(30));
     }
-    eprintln!(
-        "[stroka] Failed to wake running instance via {}: {last_reason}",
-        port_path.display()
+    logger::error(
+        "instance",
+        &format!(
+            "Failed to wake running instance via {}: {last_reason}",
+            port_path.display()
+        ),
     );
 }
 

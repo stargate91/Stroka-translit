@@ -193,21 +193,54 @@ pub fn save_prefs_to_path(path: &Path, prefs: &AppPrefs) -> Result<(), std::io::
 
     if let Err(rename_err) = fs::rename(&tmp_path, path) {
         if !path.exists() {
-            let _ = fs::remove_file(&tmp_path);
+            if let Err(rm_err) = fs::remove_file(&tmp_path) {
+                logger::warn(
+                    "prefs",
+                    &format!(
+                        "failed to clean temp prefs {}: {rm_err}",
+                        tmp_path.display()
+                    ),
+                );
+            }
             return Err(rename_err);
         }
         // Fallback for filesystems where overwriting via rename requires moving the target first.
         let bak_path = path.with_extension(format!("json.{nonce}.bak"));
         if let Err(bak_err) = fs::rename(path, &bak_path) {
-            let _ = fs::remove_file(&tmp_path);
+            if let Err(rm_err) = fs::remove_file(&tmp_path) {
+                logger::warn(
+                    "prefs",
+                    &format!(
+                        "failed to clean temp prefs {}: {rm_err}",
+                        tmp_path.display()
+                    ),
+                );
+            }
             return Err(bak_err);
         }
         if let Err(second_err) = fs::rename(&tmp_path, path) {
-            let _ = fs::rename(&bak_path, path);
+            if let Err(restore_err) = fs::rename(&bak_path, path) {
+                logger::error(
+                    "prefs",
+                    &format!(
+                        "failed to restore backup {} -> {} after write failure ({second_err}): {restore_err}",
+                        bak_path.display(),
+                        path.display()
+                    ),
+                );
+            }
             let _ = fs::remove_file(&tmp_path);
             return Err(second_err);
         }
-        let _ = fs::remove_file(&bak_path);
+        if let Err(rm_err) = fs::remove_file(&bak_path) {
+            logger::warn(
+                "prefs",
+                &format!(
+                    "failed to clean backup prefs {}: {rm_err}",
+                    bak_path.display()
+                ),
+            );
+        }
     }
     Ok(())
 }
@@ -308,10 +341,15 @@ pub fn save_prefs(prefs: &AppPrefs) {
 /// Flushes any queued background preference write before process exit.
 pub fn flush_prefs() {
     if let Some(lock) = PREFS_TX.get() {
-        if let Ok(tx) = lock.lock() {
-            let (ack_tx, ack_rx) = mpsc::sync_channel(1);
-            if tx.send(PrefsWriteMsg::Flush(ack_tx)).is_err() || ack_rx.recv().is_err() {
-                logger::warn("prefs", "prefs writer exited before flush completed");
+        match lock.lock() {
+            Ok(tx) => {
+                let (ack_tx, ack_rx) = mpsc::sync_channel(1);
+                if tx.send(PrefsWriteMsg::Flush(ack_tx)).is_err() || ack_rx.recv().is_err() {
+                    logger::warn("prefs", "prefs writer exited before flush completed");
+                }
+            }
+            Err(_) => {
+                logger::warn("prefs", "prefs writer mutex poisoned during flush");
             }
         }
     }
